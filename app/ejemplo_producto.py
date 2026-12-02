@@ -8,9 +8,8 @@ Este ejemplo hace un "alerta de heladas" muy simple para las próximas 24 horas:
   2. Lo pasa por `predecir()`, que devuelve mapas de 3 km (70x35) de RH, T, U, V.
   3. Marca las zonas donde la temperatura baja de 0 °C y guarda un mapa en salidas/.
 
-IMPORTANTE: `predecir()` trae un MODELO DE RELLENO (interpolación + corrección por
-altura), solo para que el ejemplo corra. NO es un modelo válido para la hackathon.
-Reemplázalo por TU modelo de Kaggle, con los mismos pesos de tu submission final.
+MISOR: `predecir()` usa NUESTRO modelo de Kaggle (app/modelo_misor.py), el mismo ensamble
+de la submission. Necesita en models/ los pesos modelo_*.pt y stats_misor.npz.
 
 Uso:
     pip install -r requirements.txt
@@ -28,6 +27,7 @@ from datetime import datetime, timedelta
 import numpy as np
 
 from gfs_forecast import LATS as GFS_LATS, LONS as GFS_LONS, get_gfs_forecast, make_windows
+from modelo_misor import ModeloMISOR
 
 VARS = ["RH", "T", "U", "V"]
 APP = Path(__file__).resolve().parent          # carpeta app/
@@ -37,26 +37,29 @@ RAIZ = APP.parent                                # raíz del repositorio
 # ---------------------------------------------------------------------------
 # 1. TU MODELO VA AQUÍ
 # ---------------------------------------------------------------------------
-def predecir(Xw, static):
+_MODELO = None
+
+
+def predecir(X, times):
     """
     Entrada:
-      Xw     : (N, 3, 17, 13, 4) ventanas [t-2, t-1, t] del GFS, en unidades físicas
-               (RH %, T K, U m/s, V m/s). Fila 0 = norte.
-      static : contenido de static.npz (dem, wrf_lats, wrf_lons, ...)
+      X     : (N, 17, 13, 4) GFS de Open-Meteo, en unidades físicas (RH %, T K, U m/s, V m/s). Fila 0 = norte.
+      times : (N,) 'YYYYMMDDHH' en UTC. El modelo arma sus propias ventanas de horas vecinas.
     Salida:
-      Y      : (N, 70, 35, 4) mapas a 3 km, mismas unidades. FILA 0 = SUR (como en Kaggle).
-
-    Reemplaza este cuerpo por tu modelo. Ejemplo con PyTorch:
-        modelo = MiRed(); modelo.load_state_dict(torch.load("models/mi_modelo.pt"))
-        Xn = normalizar(Xw)            # igual que en tu entrenamiento
-        Y = desnormalizar(modelo(Xn))  # (N, 70, 35, 4)
+      Y     : (N, 70, 35, 4) mapas a 3 km, mismas unidades. FILA 0 = SUR (como en Kaggle).
     """
-    # --- MODELO DE RELLENO (no usar en la entrega) ---
-    Xt = Xw[:, -1]                                        # solo la hora t
+    global _MODELO
+    if _MODELO is None:
+        _MODELO = ModeloMISOR()          # carga una sola vez los pesos de models/
+    return _MODELO.predecir(X, times, suavizar_00utc=True)   # quita el salto artificial de las 00 UTC
+
+
+def _modelo_de_relleno(Xw, static):
+    """Modelo de relleno original del template (interpolación + corrección por altura). Ya no se usa."""
+    Xt = Xw[:, -1]
     Y = _interpolar_a_wrf(Xt, static["wrf_lats"], static["wrf_lons"])
     dem = static["dem"].astype(np.float32)
-    dem_suave = _suavizar(dem, k=9)                       # relieve "visto" a baja resolución
-    Y[..., 1] -= 0.0065 * (dem - dem_suave)               # T baja ~6.5 °C por km extra de altura
+    Y[..., 1] -= 0.0065 * (dem - _suavizar(dem, k=9))
     return Y
 
 
@@ -139,8 +142,7 @@ def main():
         X, times = get_gfs_forecast(start_date=a.desde, end_date=a.hasta or a.desde)
     else:
         X, times = get_gfs_forecast(forecast_hours=a.horas, cache_path=str(APP / "gfs_cache.npz"))
-    Xw, times = make_windows(X, times)
-    Y = predecir(Xw, static)
+    Y = predecir(X, times)
     assert Y.shape[1:] == (70, 35, 4), f"predecir() debe devolver (N, 70, 35, 4), devolvió {Y.shape}"
 
     tmin, hora_min, helada = alerta_heladas(Y, times)
