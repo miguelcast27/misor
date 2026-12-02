@@ -144,7 +144,7 @@ with estado_datos:
     st.markdown("**Estado de los datos**")
     fuente_txt = "Demostración (Kaggle, julio 2024)" if demo else "GFS en vivo · Open-Meteo"
     st.caption(f"{fuente_txt}  \n"
-               f"Actualizado: {datetime.fromtimestamp(actualizado).strftime('%d/%m %H:%M')}  \n"
+               f"Actualizado: {(datetime.utcfromtimestamp(actualizado) - timedelta(hours=5)).strftime('%d/%m %H:%M')}  \n"
                f"{len(times)} horas · {etiq[0]} → {etiq[-1]} (Lima)")
     if not demo and st.button("↻ Forzar actualización", help="Vuelve a descargar el GFS"):
         p = os.path.join(APP, f"gfs_cache_{horizonte}h.npz")
