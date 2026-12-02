@@ -2,7 +2,7 @@
 
 Guarda lo que el modelo necesita además de los pesos: climatología por hora, normalización,
 el modelo lineal (ridge) y la geometría de las grillas. Así la app no necesita train.npz.
-Los valores son idénticos a los del notebook de submission en MODE='full'.
+Desde la v6, el notebook de submission ya guarda este archivo; este script es para regenerarlo localmente.
 
 Uso (desde la raíz del repo, con la data de Kaggle en data/):
     python train/exportar_stats.py
@@ -17,6 +17,9 @@ h = np.array([int(k[-2:]) for k in t])
 dem = st['dem']
 
 clim = np.stack([Y[h == k].mean(0) for k in range(24)])
+import pandas as pd
+tt = pd.to_datetime(t, format='%Y%m%d%H'); rec45 = tt >= tt.max() - pd.Timedelta(days=45)
+clim_r = np.stack([Y[rec45 & (h == k)].mean(0) for k in range(24)])
 anom_sd = (Y - clim[h]).std((0, 1, 2))
 mu_x, sd_x = X.mean((0, 1, 2)), X.std((0, 1, 2))
 
@@ -33,7 +36,7 @@ A = np.concatenate([U - cg[h], np.ones(U.shape[:3] + (1,))], -1).transpose(1, 2,
 G = np.einsum('ijnk,ijnl->ijkl', A, A) + np.eye(5) * 10.0
 W = np.linalg.solve(G, np.einsum('ijnk,ijnl->ijkl', A, (Y - clim[h]).transpose(1, 2, 0, 3)))
 
-np.savez_compressed('models/stats_misor.npz', clim=clim.astype(np.float32), anom_sd=anom_sd, mu_x=mu_x, sd_x=sd_x,
+np.savez_compressed('models/stats_misor.npz', clim=clim.astype(np.float32), clim_r=clim_r.astype(np.float32), anom_sd=anom_sd, mu_x=mu_x, sd_x=sd_x,
                     grid=grid, stat=stat, dem=dem, wrf_lats=wlat, wrf_lons=wlon,
                     ridge_cg=cg.astype(np.float32), ridge_W=W.astype(np.float32))
 print('models/stats_misor.npz listo')

@@ -65,6 +65,9 @@ def correr(_modelo, X, times):
     return _modelo.predecir(X, times, suavizar_00utc=True)
 
 
+DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
+
+
 def a_lima(t_utc):
     return datetime.strptime(t_utc, "%Y%m%d%H") - timedelta(hours=5)
 
@@ -125,7 +128,7 @@ T_c = Y[..., 1] - 273.15
 RH = Y[..., 0]
 VEL = np.hypot(Y[..., 2], Y[..., 3])
 horas_lima = [a_lima(t) for t in times]
-etiquetas = [h.strftime("%a %d/%m %H:%M") for h in horas_lima]
+etiquetas = [f"{DIAS[h.weekday()]} {h.strftime('%d/%m %H:%M')}" for h in horas_lima]
 
 # punto de interés -> píxel más cercano
 pi, pj = int(np.abs(lat - plat).argmin()), int(np.abs(lon - plon).argmin())

@@ -76,7 +76,8 @@ def alerta_heladas(Y, times, umbral_c=0.0):
 
 
 def a_hora_lima(t_utc):
-    return (datetime.strptime(str(t_utc), "%Y%m%d%H") - timedelta(hours=5)).strftime("%a %d/%m %H:00")
+    h = datetime.strptime(str(t_utc), "%Y%m%d%H") - timedelta(hours=5)
+    return f"{['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'][h.weekday()]} {h.strftime('%d/%m %H:00')}"
 
 
 def guardar_mapa(tmin, helada, static, titulo, ruta):

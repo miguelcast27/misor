@@ -19,6 +19,7 @@ Archivos necesarios en models/:
   - modelo_<arq>_rec<r>_w<ancho>_s<semilla>.pt   (pesos que guarda el notebook de submission)
 """
 import glob
+import json
 import os
 import re
 
@@ -161,20 +162,31 @@ class ModeloMISOR:
         T = lambda a: torch.tensor(a, dtype=torch.float32, device=self.dev)
         self.GRID, self.STAT = T(self.s["grid"]), T(self.s["stat"])
         self.CLIM, self.ASD = T(self.s["clim"]), T(self.s["anom_sd"])
+        self.CLIM_R = T(self.s["clim_r"]) if "clim_r" in self.s else self.CLIM
         self.wrf_lats, self.wrf_lons, self.dem = self.s["wrf_lats"], self.s["wrf_lons"], self.s["dem"]
 
-        self.redes = []
-        for ruta in sorted(glob.glob(os.path.join(carpeta, "modelo_*.pt"))):
-            m = PATRON.search(os.path.basename(ruta))
-            if not m:
-                continue
-            arq, ancho = m.group(1), int(m.group(3))
-            red = ARCH[arq](len(LAGS[arq]), ancho, (self.GRID, self.STAT)).to(self.dev)
-            red.load_state_dict(torch.load(ruta, map_location=self.dev))
-            red.eval()
-            self.redes.append((arq, red))
+        self.receta = None
+        self.redes = []                       # (nombre_config, arq, lags, clima_reciente, red)
+        ruta_receta = os.path.join(carpeta, "ensemble_misor.json")
+        if os.path.exists(ruta_receta):       # v6+: receta con pesos por variable y suavizado
+            self.receta = json.load(open(ruta_receta))
+            for nombre, c in self.receta["configs"].items():
+                for semilla in self.receta["semillas"]:
+                    ruta = os.path.join(carpeta, f"modelo_{nombre}_s{semilla}.pt")
+                    self._cargar(ruta, nombre, c["arch"], int(c["ancho"]), tuple(c["lags"]), bool(c["clima_reciente"]))
+        else:                                 # v5: promedio simple de modelo_<arq>_rec<r>_w<ancho>_s<semilla>.pt
+            for ruta in sorted(glob.glob(os.path.join(carpeta, "modelo_*.pt"))):
+                m = PATRON.search(os.path.basename(ruta))
+                if m:
+                    self._cargar(ruta, "red", m.group(1), int(m.group(3)), LAGS[m.group(1)], False)
         if not self.redes:
-            raise FileNotFoundError(f"No hay pesos modelo_<arq>_rec<r>_w<ancho>_s<semilla>.pt en {carpeta}")
+            raise FileNotFoundError(f"No hay pesos de modelos en {carpeta}")
+
+    def _cargar(self, ruta, nombre, arq, ancho, lags, rclim):
+        red = ARCH[arq](len(lags), ancho, (self.GRID, self.STAT)).to(self.dev)
+        red.load_state_dict(torch.load(ruta, map_location=self.dev))
+        red.eval()
+        self.redes.append((nombre, arq, lags, rclim, red))
 
     def _ridge(self, X, t):
         g = torch.tensor(self.s["grid"]).float().expand(len(X), -1, -1, -1)
@@ -194,20 +206,37 @@ class ModeloMISOR:
         X = np.asarray(X, np.float32)
         times = np.asarray(times).astype(str)
         h_all = _hora(times)
-        preds = []
-        cache = {}
-        for arq, red in self.redes:
-            lags = LAGS[arq]
+        por_config, cache = {}, {}
+        for nombre, arq, lags, rclim, red in self.redes:
             if lags not in cache:
                 cache[lags] = (_ventanas(X, times, lags) - self.s["mu_x"]) / self.s["sd_x"]
             W = cache[lags]
+            C = self.CLIM_R if rclim else self.CLIM
             out = []
             for i in range(0, len(W), bs):
                 h = torch.tensor(h_all[i:i + bs], device=self.dev)
                 x = torch.tensor(W[i:i + bs], dtype=torch.float32, device=self.dev)
-                out.append((self.CLIM[h] + red(x, h.float(), lags.index(0)) * self.ASD).cpu().numpy())
-            preds.append(np.concatenate(out))
-        P = (1 - W_RIDGE) * np.mean(preds, 0) + W_RIDGE * self._ridge(X, times)
+                out.append((C[h] + red(x, h.float(), lags.index(0)) * self.ASD).cpu().numpy())
+            por_config.setdefault(nombre, []).append(np.concatenate(out))
+        por_config = {k: np.mean(v, 0) for k, v in por_config.items()}
+        ridge = self._ridge(X, times)
+        if self.receta is None:               # v5: 80 % promedio de redes + 20 % ridge
+            P = (1 - W_RIDGE) * por_config["red"] + W_RIDGE * ridge
+        else:                                 # v6+: pesos por variable + suavizado entre horas
+            por_config["ridge"] = ridge
+            P = np.zeros_like(ridge, dtype=np.float32)
+            for nombre, w in self.receta["pesos"].items():
+                P += por_config[nombre] * np.array(w, np.float32)
+            a = float(self.receta.get("suavizado", 0))
+            if a > 0:
+                ts = pd.to_datetime(times, format="%Y%m%d%H")
+                pos = {k: i for i, k in enumerate(ts)}
+                prev = np.array([pos.get(k - pd.Timedelta(hours=1), i) for i, k in enumerate(ts)])
+                nxt = np.array([pos.get(k + pd.Timedelta(hours=1), i) for i, k in enumerate(ts)])
+                ok = ~np.isin(h_all, [23, 0, 1])
+                S = P.copy()
+                S[ok] = (1 - 2 * a) * P[ok] + a * (P[prev[ok]] + P[nxt[ok]])
+                P = S
         if suavizar_00utc:
             ts = pd.to_datetime(times, format="%Y%m%d%H")
             pos = {k: i for i, k in enumerate(ts)}

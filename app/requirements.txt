@@ -1,0 +1,10 @@
+# Dependencias SOLO del producto (la app). Para entrenar, usar requirements.txt de la raíz.
+# torch en versión CPU: la app no necesita GPU y así evitamos descargar ~2 GB de librerías CUDA en Linux.
+--extra-index-url https://download.pytorch.org/whl/cpu
+numpy>=1.24
+pandas>=2.0
+requests>=2.31
+matplotlib>=3.7
+torch>=2.1
+streamlit>=1.40
+plotly>=5.20
