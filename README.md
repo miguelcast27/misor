@@ -8,7 +8,7 @@ Convertimos el pronóstico global GFS (~27 km) en mapas de 3 km de humedad relat
 |---|---|
 | Score público en Kaggle | **0.48453** (v7) |
 | Modelo | Ensamble de 14 redes convolucionales (7 configuraciones × 2 semillas) + modelo lineal |
-| Producto | App web en Streamlit: mapas por hora, alerta de heladas y pronóstico por lugar |
+| Producto | [App en Streamlit](https://misorapp.streamlit.app) con dos modos (🌾 Agricultura · 🏔️ Montaña) · [Landing page](https://misor-landing.vercel.app) |
 | Reporte del producto | [REPORTE_PRODUCTO.md](REPORTE_PRODUCTO.md) |
 | Video pitch | [pegar link] |
 
@@ -24,8 +24,16 @@ Requisitos: Python 3.10 o superior y conexión a internet (la app descarga el pr
 git clone https://github.com/miguelcast27/misor.git
 cd misor
 pip install -r app/requirements.txt
-streamlit run app/app_streamlit.py
+streamlit run app/app_misor.py
 ```
+
+**App unificada (`app/app_misor.py`)**: un selector en la barra lateral cambia entre el modo **🌾 Agricultura** (mapa por hora con GFS vs MISOR lado a lado, alerta de heladas, pronóstico por localidad o coordenadas) y el modo **🏔️ Montaña** (ventana de buen tiempo, perfil de ruta con sensación térmica por altitud y condiciones actuales con precipitación, nevada y nubosidad). Las funciones compartidas están en `app/utils.py`.
+
+**Landing page (`app/landing/index.html`)**: HTML/CSS estático, desplegada en [misor-landing.vercel.app](https://misor-landing.vercel.app); también se abre directo en el navegador. El botón "Ir a la App" apunta a [misorapp.streamlit.app](https://misorapp.streamlit.app) (variable `APP_URL` al final del HTML); para probar con la app local, abre `index.html?app=http://localhost:8501`. Las imágenes de demo salen del modelo real: `python app/landing/generar_assets.py`.
+
+Variables de entorno: `MISOR_DEMO=1` (modo demo por defecto), `MISOR_CACHE_HOURS` (1), `MISOR_FORECAST_HOURS` (48).
+
+Los prototipos originales siguen disponibles como referencia: `app/app_streamlit.py` y `app/app_montana.py`.
 
 `app/requirements.txt` instala solo lo que necesita el producto, con torch en versión CPU: la app no usa GPU y así se evita descargar ~2 GB de librerías CUDA en Linux. Para entrenar se usa `requirements.txt` de la raíz. Con el modelo completo, la app predice 50 horas en ~5 s en una CPU de 2 núcleos.
 
@@ -109,7 +117,10 @@ Las semillas están fijas (0 y 1). Entre GPU y CPU puede haber diferencias numé
 │   └── starter_notebook.ipynb      ← starter oficial
 ├── models/                      ← pesos y receta del modelo final (los usa la app)
 └── app/
-    ├── app_streamlit.py         ← producto: app web
+    ├── app_misor.py             ← producto: app unificada (Agricultura + Montaña)
+    ├── utils.py                 ← funciones compartidas de la app
+    ├── landing/                 ← landing page estática (index.html, styles.css, assets/)
+    ├── app_streamlit.py, app_montana.py  ← prototipos originales (referencia)
     ├── modelo_misor.py          ← nuestro modelo listo para usar
     ├── gfs_forecast.py          ← descarga del GFS desde Open-Meteo (oficial)
     └── ejemplo_producto.py      ← ejemplo del template, ahora con nuestro modelo

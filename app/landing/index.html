@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MISOR · Clima a 3 km para la Cordillera Blanca</title>
+  <meta name="description" content="MISOR convierte el pronóstico global GFS (~27 km) en mapas de 3 km para la Cordillera Blanca con un ensamble de 14 redes neuronales. Alertas de helada para el agro y ventanas de buen tiempo para la montaña.">
+  <meta name="theme-color" content="#1E3A5F">
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="MISOR · Clima a 3 km para la Cordillera Blanca">
+  <meta property="og:description" content="Del pronóstico global de 27 km a mapas de 3 km con IA. Heladas, rutas de montaña y sensación térmica.">
+  <meta property="og:image" content="assets/og-image.png">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="nav" id="top">
+  <div class="wrap nav__inner">
+    <a href="#top" class="brand" aria-label="MISOR, inicio">
+      <img src="assets/logo.svg" alt="" width="34" height="34"><span>MISOR</span>
+    </a>
+    <nav class="nav__links" aria-label="Secciones">
+      <a href="#problema">Problema</a>
+      <a href="#como">Cómo funciona</a>
+      <a href="#features">Funciones</a>
+      <a href="#equipo">Equipo</a>
+    </nav>
+    <a class="btn btn--small js-app" href="https://misorapp.streamlit.app">Ir a la App</a>
+  </div>
+</header>
+
+<main>
+  <!-- HERO -->
+  <section class="hero">
+    <div class="wrap hero__inner">
+      <p class="eyebrow">Hackathon IA PUCP 2026 · Score Kaggle 0.48453</p>
+      <h1>Pronóstico a 3&nbsp;km para la Cordillera Blanca</h1>
+      <p class="hero__sub">Convierte el pronóstico global en mapas de alta resolución con IA. Para quien siembra en el valle y para quien sube a la cumbre.</p>
+      <div class="hero__cta">
+        <a class="btn js-app" href="https://misorapp.streamlit.app">Explorar pronóstico →</a>
+        <a class="btn btn--ghost" href="#como">Cómo funciona</a>
+      </div>
+      <ul class="hero__stats" aria-label="Datos clave">
+        <li><b>3 km</b><span>de resolución</span></li>
+        <li><b>9×</b><span>más detalle que el GFS</span></li>
+        <li><b>14</b><span>redes neuronales</span></li>
+        <li><b>~5 s</b><span>por 48 h en CPU</span></li>
+      </ul>
+    </div>
+    <svg class="hero__mountains" viewBox="0 0 1440 260" preserveAspectRatio="none" aria-hidden="true">
+      <path fill="#2A4D78" opacity=".55" d="M0 200 L120 150 L230 185 L360 95 L470 160 L600 70 L720 150 L850 60 L980 140 L1100 90 L1230 160 L1340 120 L1440 150 V260 H0Z"/>
+      <path fill="#F8FAFC" d="M0 240 L160 170 L280 215 L420 130 L540 200 L690 110 L800 190 L930 100 L1060 185 L1190 135 L1320 200 L1440 170 V260 H0Z"/>
+      <path fill="#E0F2FE" d="M690 110 L660 127 L675 124 L690 133 L705 122 L722 128Z M930 100 L900 118 L916 115 L930 124 L946 113 L962 120Z M420 130 L396 145 L410 143 L420 150 L432 141 L446 146Z"/>
+    </svg>
+  </section>
+
+  <!-- PROBLEMA -->
+  <section class="section" id="problema">
+    <div class="wrap split reveal">
+      <div>
+        <p class="eyebrow eyebrow--dark">El problema</p>
+        <h2>27 km no ven un valle andino</h2>
+        <p>El GFS, el modelo global que alimenta casi todas las apps del clima, divide el mundo en celdas de ~27 km. En la Cordillera Blanca, una sola celda puede contener un valle agrícola a 2 500 m y un nevado a 6 000 m.</p>
+        <p>El resultado: una helada en Carhuaz o una tormenta de viento en el Pisco quedan escondidas en un promedio que no le sirve a nadie para decidir.</p>
+      </div>
+      <div class="grids" aria-label="Comparación de resolución">
+        <figure>
+          <div class="grid grid--gfs" aria-hidden="true"></div>
+          <figcaption><b>GFS · 27 km</b>1 celda: un solo valor</figcaption>
+        </figure>
+        <figure>
+          <div class="grid grid--misor" aria-hidden="true"></div>
+          <figcaption><b>MISOR · 3 km</b>81 celdas en la misma área</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- CÓMO FUNCIONA -->
+  <section class="section section--tint" id="como">
+    <div class="wrap">
+      <p class="eyebrow eyebrow--dark center">Cómo funciona</p>
+      <h2 class="center">Del pronóstico global a tu parcela en 3 pasos</h2>
+      <ol class="steps">
+        <li class="step reveal">
+          <span class="step__n">1</span>
+          <h3>Descargamos el GFS</h3>
+          <p>Cada hora tomamos el pronóstico global más reciente (Open-Meteo, sin costo): humedad, temperatura y viento sobre 221 puntos a 27 km.</p>
+        </li>
+        <li class="step reveal">
+          <span class="step__n">2</span>
+          <h3>14 redes lo refinan a 3 km</h3>
+          <p>Un ensamble de CNN, ResNets y U-Net entrenadas contra simulaciones WRF aprende cómo el relieve cambia el clima, valle por valle.</p>
+        </li>
+        <li class="step reveal">
+          <span class="step__n">3</span>
+          <h3>Mapas y alertas para tu zona</h3>
+          <p>Mapas hora por hora, alertas de helada por localidad y ventanas de buen tiempo para cada ruta de montaña.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- FEATURES -->
+  <section class="section" id="features">
+    <div class="wrap">
+      <p class="eyebrow eyebrow--dark center">Funciones</p>
+      <h2 class="center">Dos modos, una sola app</h2>
+      <div class="modes">
+        <span class="mode">🌾 Agricultura</span>
+        <span class="mode">🏔️ Montaña</span>
+      </div>
+      <div class="cards">
+        <article class="card reveal"><img src="assets/feature-mapas.svg" alt="" width="40" height="40"><h3>Mapas por hora</h3><p>Temperatura, humedad y viento a 3 km para las próximas 24 a 72 horas.</p></article>
+        <article class="card card--alert reveal"><img src="assets/feature-heladas.svg" alt="" width="40" height="40"><h3>Alertas de heladas</h3><p>Zonas y localidades bajo tu umbral, con la hora más fría de la noche.</p></article>
+        <article class="card reveal"><img src="assets/feature-rutas.svg" alt="" width="40" height="40"><h3>Rutas de montaña</h3><p>Laguna 69, Pisco y Huascarán: ventana de buen tiempo y perfil por altitud.</p></article>
+        <article class="card reveal"><img src="assets/feature-sensacion.svg" alt="" width="40" height="40"><h3>Sensación térmica</h3><p>Wind chill corregido a la altitud real de cada campamento y cumbre.</p></article>
+        <article class="card reveal"><img src="assets/feature-comparacion.svg" alt="" width="40" height="40"><h3>GFS vs MISOR</h3><p>Compara lado a lado lo que ve el modelo global y lo que ve MISOR.</p></article>
+        <article class="card reveal"><img src="assets/feature-punto.svg" alt="" width="40" height="40"><h3>Pronóstico por punto</h3><p>Ocho localidades predefinidas o tus propias coordenadas, hora por hora.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <!-- DEMO -->
+  <section class="section section--dark" id="demo">
+    <div class="wrap">
+      <p class="eyebrow center">Demo</p>
+      <h2 class="center">Así se ve la Cordillera Blanca a 3 km</h2>
+      <figure class="shot reveal">
+        <img src="assets/demo-comparacion.png" alt="Mapa de temperatura: a la izquierda el GFS de 27 km, borroso; a la derecha MISOR a 3 km, donde se distinguen valles y nevados." loading="lazy" width="865" height="830">
+        <figcaption>Temperatura del mismo momento: GFS global (izquierda) vs MISOR (derecha). Salida real del modelo.</figcaption>
+      </figure>
+      <div class="center"><a class="btn js-app" href="https://misorapp.streamlit.app">Probar la app en vivo →</a></div>
+    </div>
+  </section>
+
+  <!-- EQUIPO -->
+  <section class="section" id="equipo">
+    <div class="wrap">
+      <p class="eyebrow eyebrow--dark center">Equipo</p>
+      <h2 class="center">Equipo MISOR</h2>
+      <!-- TODO equipo: reemplazar nombres, roles e iniciales -->
+      <div class="team">
+        <div class="member reveal"><div class="avatar">I1</div><h3>Integrante 1</h3><p>Modelado y entrenamiento</p></div>
+        <div class="member reveal"><div class="avatar">I2</div><h3>Integrante 2</h3><p>Datos y validación</p></div>
+        <div class="member reveal"><div class="avatar">I3</div><h3>Integrante 3</h3><p>Producto y app</p></div>
+        <div class="member reveal"><div class="avatar">I4</div><h3>Integrante 4</h3><p>Diseño y pitch</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TECNOLOGÍA -->
+  <section class="section section--tint" id="tecnologia">
+    <div class="wrap center">
+      <p class="eyebrow eyebrow--dark">Tecnología</p>
+      <h2>Abierto, reproducible y sin GPU</h2>
+      <ul class="badges">
+        <li>PyTorch</li><li>Streamlit</li><li>Open-Meteo</li><li>CNN + U-Net ensemble</li><li>Plotly</li><li>Solo CPU</li>
+      </ul>
+      <p class="muted">Sin API keys ni servicios de pago. El modelo del producto es exactamente el mismo de nuestra submission en Kaggle.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer__inner">
+    <div class="brand brand--light"><img src="assets/logo.svg" alt="" width="28" height="28"><span>MISOR</span></div>
+    <p>Hackathon IA PUCP 2026 · Score Kaggle: <b>0.48453</b></p>
+    <a href="https://github.com/miguelcast27/misor" target="_blank" rel="noopener">GitHub ↗</a>
+  </div>
+</footer>
+
+<script>
+  // URL de la app Streamlit. Cambiar al link de Streamlit Cloud al desplegar,
+  // o pasarlo en la URL: index.html?app=http://localhost:8501 (para probar en local)
+  var APP_URL = new URLSearchParams(location.search).get("app") || "https://misorapp.streamlit.app";
+  document.querySelectorAll(".js-app").forEach(function (a) { a.href = APP_URL; });
+
+  // Scroll reveal suave
+  var els = document.querySelectorAll(".reveal");
+  if ("IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("is-in"); io.unobserve(e.target); } });
+    }, { threshold: 0.12 });
+    els.forEach(function (el) { io.observe(el); });
+  } else {
+    els.forEach(function (el) { el.classList.add("is-in"); });
+  }
+</script>
+</body>
+</html>
