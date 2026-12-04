@@ -8,7 +8,7 @@ Convertimos el pronóstico global GFS (~27 km) en mapas de 3 km de humedad relat
 |---|---|
 | Score público en Kaggle | **0.48453** (v7) |
 | Modelo | Ensamble de 14 redes convolucionales (7 configuraciones × 2 semillas) + modelo lineal |
-| Producto | App web en Streamlit con dos modos (🌾 Agricultura · 🏔️ Montaña) + landing page (`app/landing/`) |
+| Producto | [App en Streamlit](https://misorapp.streamlit.app) con dos modos (🌾 Agricultura · 🏔️ Montaña) · [Landing page](https://misor-landing.vercel.app) |
 | Reporte del producto | [REPORTE_PRODUCTO.md](REPORTE_PRODUCTO.md) |
 | Video pitch | [pegar link] |
 
@@ -29,7 +29,7 @@ streamlit run app/app_misor.py
 
 **App unificada (`app/app_misor.py`)**: un selector en la barra lateral cambia entre el modo **🌾 Agricultura** (mapa por hora con GFS vs MISOR lado a lado, alerta de heladas, pronóstico por localidad o coordenadas) y el modo **🏔️ Montaña** (ventana de buen tiempo, perfil de ruta con sensación térmica por altitud y condiciones actuales con precipitación, nevada y nubosidad). Las funciones compartidas están en `app/utils.py`.
 
-**Landing page (`app/landing/index.html`)**: HTML/CSS estático, se abre directo en el navegador. El botón "Ir a la App" apunta a `http://localhost:8501`; para usar el link desplegado, edita `APP_URL` al final del HTML o abre `index.html?app=<url>`. Las imágenes de demo salen del modelo real: `python app/landing/generar_assets.py`.
+**Landing page (`app/landing/index.html`)**: HTML/CSS estático, desplegada en [misor-landing.vercel.app](https://misor-landing.vercel.app); también se abre directo en el navegador. El botón "Ir a la App" apunta a [misorapp.streamlit.app](https://misorapp.streamlit.app) (variable `APP_URL` al final del HTML); para probar con la app local, abre `index.html?app=http://localhost:8501`. Las imágenes de demo salen del modelo real: `python app/landing/generar_assets.py`.
 
 Variables de entorno: `MISOR_DEMO=1` (modo demo por defecto), `MISOR_CACHE_HOURS` (1), `MISOR_FORECAST_HOURS` (48).
 

@@ -32,7 +32,7 @@
       <a href="#features">Funciones</a>
       <a href="#equipo">Equipo</a>
     </nav>
-    <a class="btn btn--small js-app" href="http://localhost:8501">Ir a la App</a>
+    <a class="btn btn--small js-app" href="https://misorapp.streamlit.app">Ir a la App</a>
   </div>
 </header>
 
@@ -44,7 +44,7 @@
       <h1>Pronóstico a 3&nbsp;km para la Cordillera Blanca</h1>
       <p class="hero__sub">Convierte el pronóstico global en mapas de alta resolución con IA. Para quien siembra en el valle y para quien sube a la cumbre.</p>
       <div class="hero__cta">
-        <a class="btn js-app" href="http://localhost:8501">Explorar pronóstico →</a>
+        <a class="btn js-app" href="https://misorapp.streamlit.app">Explorar pronóstico →</a>
         <a class="btn btn--ghost" href="#como">Cómo funciona</a>
       </div>
       <ul class="hero__stats" aria-label="Datos clave">
@@ -137,7 +137,7 @@
         <img src="assets/demo-comparacion.png" alt="Mapa de temperatura: a la izquierda el GFS de 27 km, borroso; a la derecha MISOR a 3 km, donde se distinguen valles y nevados." loading="lazy" width="865" height="830">
         <figcaption>Temperatura del mismo momento: GFS global (izquierda) vs MISOR (derecha). Salida real del modelo.</figcaption>
       </figure>
-      <div class="center"><a class="btn js-app" href="http://localhost:8501">Probar la app en vivo →</a></div>
+      <div class="center"><a class="btn js-app" href="https://misorapp.streamlit.app">Probar la app en vivo →</a></div>
     </div>
   </section>
 
@@ -179,8 +179,8 @@
 
 <script>
   // URL de la app Streamlit. Cambiar al link de Streamlit Cloud al desplegar,
-  // o pasarlo en la URL: index.html?app=https://misor.streamlit.app
-  var APP_URL = new URLSearchParams(location.search).get("app") || "http://localhost:8501";
+  // o pasarlo en la URL: index.html?app=http://localhost:8501 (para probar en local)
+  var APP_URL = new URLSearchParams(location.search).get("app") || "https://misorapp.streamlit.app";
   document.querySelectorAll(".js-app").forEach(function (a) { a.href = APP_URL; });
 
   // Scroll reveal suave
