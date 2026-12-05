@@ -1,25 +1,27 @@
 """
-MISOR · app unificada: pronóstico a 3 km para la Cordillera Blanca.
+MISOR Andes · pronóstico de montaña a 3 km para guías y andinistas de la Cordillera Blanca.
 
-    GFS (Open-Meteo, ~27 km)  ->  modelo MISOR (14 redes + ridge, el mismo de Kaggle)  ->  dos modos:
-      🌾 Agricultura: mapas por hora, alerta de heladas, pronóstico por localidad.
-      🏔️ Montaña:     ventana de buen tiempo, perfil de ruta, condiciones actuales.
+    GFS (Open-Meteo, ~27 km) -> modelo MISOR (14 redes + ridge, el mismo de Kaggle) -> por ruta:
+      · ¿Qué día conviene subir? (semáforo por día en la jornada de cumbre)
+      · Pronóstico por altitud: campo base, campos altos y cumbre (corregido por altura)
+      · Isoterma de 0 °C calculada con el propio modelo, y confianza del pronóstico (acuerdo del ensamble)
+      · Ficha para llevar sin señal y resumen para WhatsApp
+    Complemento aparte (no entra al modelo): lluvia, nevada, nubes, tormenta, viento a ~5 600 m, UV y sol (Open-Meteo).
 
 Correr (desde la raíz del repo):
     pip install -r app/requirements.txt
     streamlit run app/app_misor.py
 
-Variables de entorno: MISOR_DEMO (1 = modo demo por defecto), MISOR_CACHE_HOURS (1),
-MISOR_FORECAST_HOURS (48).
+Variables de entorno: MISOR_DEMO (1 = modo demo), MISOR_CACHE_HOURS (1), MISOR_FORECAST_HOURS (120).
 """
 import os
 import sys
-import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+import plotly.io as pio
 import streamlit as st
 
 APP = os.path.dirname(os.path.abspath(__file__))
@@ -27,94 +29,121 @@ sys.path.insert(0, APP)
 from gfs_forecast import get_gfs_forecast  # noqa: E402
 from modelo_misor import ModeloMISOR  # noqa: E402
 import utils as U  # noqa: E402
+import andes as A  # noqa: E402
 
-st.set_page_config(page_title="MISOR · Clima a 3 km", page_icon="🏔️", layout="wide")
+HORAS_PRONOSTICO = int(os.environ.get("MISOR_FORECAST_HOURS", "120"))
+LIMA = timezone(timedelta(hours=-5))
 
-# ------------------------------------------------------------------ estilo
+# Gráficos fijos: en celular, arrastrar mueve la página y no hace zoom. Los tooltips siguen funcionando.
+pio.templates["misor_fijo"] = go.layout.Template(layout=dict(
+    dragmode=False, xaxis=dict(fixedrange=True), yaxis=dict(fixedrange=True),
+    font=dict(family="Inter, system-ui, sans-serif"), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#FFFFFF"))
+pio.templates.default = "plotly_white+misor_fijo"
+HORA_EJE = dict(tickformat="%H:%M", hoverformat="%H:%M")
+
+st.set_page_config(page_title="MISOR Andes · Pronóstico de montaña", page_icon="🏔️", layout="wide",
+                   initial_sidebar_state="collapsed")
+
+P_ = U.COLORES["primario"]
 st.markdown(f"""
 <style>
-  h1, h2, h3 {{ font-family: Inter, system-ui, sans-serif; color: {U.COLORES['primario']}; letter-spacing: -0.01em; }}
-  [data-testid="stSidebar"] {{ background: linear-gradient(180deg, #EAF4FB 0%, {U.COLORES['fondo']} 60%); }}
-  [data-testid="stMetricValue"] {{ color: {U.COLORES['primario']}; }}
-  .misor-logo {{ display:flex; align-items:center; gap:.6rem; margin-bottom:.25rem; }}
-  .misor-logo b {{ font: 800 1.5rem Inter, system-ui, sans-serif; color:{U.COLORES['primario']}; letter-spacing:.04em; }}
-  .misor-pill {{ display:inline-block; padding:.1rem .55rem; border-radius:999px; font-size:.75rem;
-                 background:#E0F2FE; color:{U.COLORES['primario']}; margin-right:.3rem; }}
-  .misor-footer {{ text-align:center; color:#64748B; font-size:.85rem; margin-top:2rem;
-                   padding-top:1rem; border-top:1px solid #E2E8F0; }}
+  .block-container {{ padding-top: 3.2rem; max-width: 1150px; }}
+  h1, h2, h3 {{ font-family: Inter, system-ui, sans-serif; color: {P_}; letter-spacing: -0.01em; }}
+  .logo {{ display:flex; align-items:center; gap:.6rem; }}
+  .logo b {{ font: 800 1.45rem Inter, system-ui, sans-serif; color:{P_}; letter-spacing:.03em; }}
+  .logo span {{ color:#64748B; font-size:.92rem; }}
+  .hero {{ border-radius:16px; padding:18px 20px; color:#fff; margin:.4rem 0 1rem; box-shadow:0 4px 14px #0002; }}
+  .hero .k {{ font-size:.85rem; opacity:.9; text-transform:uppercase; letter-spacing:.06em; }}
+  .hero .t {{ font: 800 1.6rem Inter, system-ui, sans-serif; margin:.15rem 0 .35rem; }}
+  .hero .d {{ font-size:1rem; line-height:1.55; }}
+  .dias {{ display:flex; gap:10px; overflow-x:auto; padding:4px 2px 10px; scroll-snap-type:x mandatory; }}
+  .dia {{ flex:0 0 190px; scroll-snap-align:start; background:#fff; border-radius:14px; padding:12px 13px;
+          box-shadow:0 1px 4px #0001, 0 0 0 1px #E2E8F0; font-size:.9rem; line-height:1.5; }}
+  .dia.top {{ box-shadow:0 0 0 2.5px {P_}; }}
+  .dia .f {{ font-weight:700; color:{P_}; }} .dia .ic {{ font-size:1.9rem; line-height:1.2; }}
+  .dia .e {{ font-weight:700; margin-bottom:2px; }} .dia .c {{ color:#64748B; font-size:.78rem; }}
+  .chip {{ display:inline-block; padding:.12rem .6rem; border-radius:999px; font-size:.78rem; background:#E0F2FE;
+           color:{P_}; margin:0 .3rem .3rem 0; }}
+  .tabla-alt {{ overflow-x:auto; }}
+  .tabla-alt table {{ border-collapse:separate; border-spacing:3px; width:100%; font-size:.88rem; }}
+  .tabla-alt th {{ color:#475569; font-weight:600; padding:4px 6px; text-align:center; }}
+  .tabla-alt td {{ border-radius:8px; padding:7px 6px; text-align:center; line-height:1.3; }}
+  .tabla-alt td.n {{ text-align:left; background:#F1F5F9; color:{P_}; font-weight:600; white-space:normal; min-width:92px; }}
+  .pie {{ text-align:center; color:#64748B; font-size:.82rem; margin-top:1.5rem; padding-top:.8rem;
+          border-top:1px solid #E2E8F0; }}
+  @media (max-width: 640px) {{ .hero .t {{ font-size:1.3rem; }} .dia {{ flex-basis:165px; }} }}
 </style>""", unsafe_allow_html=True)
 
-LOGO = """<svg width="36" height="36" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+LOGO = """<svg width="38" height="38" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
 <rect width="64" height="64" rx="14" fill="#1E3A5F"/><path d="M8 50 L24 24 L32 36 L40 20 L56 50 Z" fill="#F8FAFC"/>
 <path d="M36 26.5 L40 20 L44 26.5 L41.5 25 L40 27 L38.5 25 Z" fill="#38BDF8"/>
 <circle cx="47" cy="15" r="5" fill="#38BDF8"/></svg>"""
 
 
 # ------------------------------------------------------------------ datos y modelo (cacheados)
-@st.cache_resource(show_spinner="Cargando el modelo MISOR (14 redes)…")
+@st.cache_resource(show_spinner="Cargando el modelo MISOR…")
 def cargar_modelo():
     return ModeloMISOR()
 
 
-@st.cache_data(ttl=int(U.CACHE_HOURS * 3600), show_spinner="Descargando el pronóstico GFS de Open-Meteo…")
-def gfs_actual(horas):
+@st.cache_data(ttl=int(U.CACHE_HOURS * 3600), show_spinner="Descargando el pronóstico global (GFS)…")
+def gfs_en_vivo(horas):
+    """Pronóstico actual. Si Open-Meteo falla, usa la última descarga guardada (aunque sea vieja)."""
     ruta = os.path.join(APP, f"gfs_cache_{horas}h.npz")
-    X, t = get_gfs_forecast(forecast_hours=horas, cache_path=ruta, cache_max_age_h=U.CACHE_HOURS)
-    actualizado = os.path.getmtime(ruta) if os.path.exists(ruta) else time.time()
-    return X, t, actualizado
+    try:
+        X, t = get_gfs_forecast(forecast_hours=horas, cache_path=ruta, cache_max_age_h=U.CACHE_HOURS)
+        return X, t, os.path.getmtime(ruta), None
+    except Exception as e:  # noqa: BLE001
+        if os.path.exists(ruta):
+            d = np.load(ruta)
+            return d["X"], d["times"], os.path.getmtime(ruta), f"sin conexión con Open-Meteo ({e.__class__.__name__})"
+        raise
 
 
 @st.cache_data(show_spinner="Cargando datos de demostración…")
 def gfs_demo(dia, dias):
     X, t = U.cargar_demo(dia, dias)
-    return X, t, os.path.getmtime(U.DEMO_PATH)
+    return X, t, os.path.getmtime(U.DEMO_PATH), None
 
 
-@st.cache_data(show_spinner="Corriendo el modelo a 3 km…")
+@st.cache_data(show_spinner="Corriendo el modelo MISOR a 3 km…")
 def correr(_modelo, X, times):
-    return _modelo.predecir(X, times, suavizar_00utc=True)
+    return _modelo.predecir(X, times, suavizar_00utc=True, devolver_dispersion=True)
 
 
-@st.cache_data(ttl=3600, show_spinner="Consultando lluvia, nevada y nubosidad (Open-Meteo)…")
+@st.cache_data(ttl=3600, show_spinner=False)
 def extras(lat, lon, times):
-    return U.extras_open_meteo(lat, lon, list(times))
+    return A.extras_montana(lat, lon, list(times))
 
 
-# ------------------------------------------------------------------ barra lateral
-sb = st.sidebar
-sb.markdown(f'<div class="misor-logo">{LOGO}<b>MISOR</b></div>', unsafe_allow_html=True)
-sb.caption("Clima a 3 km para la Cordillera Blanca, a partir del GFS global (~27 km).")
-modo = sb.radio("Modo", ["🌾 Agricultura", "🏔️ Montaña"], horizontal=True)
-agro = modo.startswith("🌾")
+# ------------------------------------------------------------------ encabezado y elección de ruta
+st.markdown(f'<div class="logo">{LOGO}<div><b>MISOR Andes</b><br>'
+            f'<span>Pronóstico de montaña a 3 km · Cordillera Blanca</span></div></div>', unsafe_allow_html=True)
 
-demo = False
-if U.hay_demo():
-    demo = sb.toggle("Modo demostración (julio 2024)", value=U.DEMO_DEFAULT,
-                     help="Usa la data de Kaggle en data/test.npz en vez de Open-Meteo. Útil sin internet.")
-if demo:
-    dia = sb.date_input("Día de inicio", value=datetime(2024, 7, 14),
-                        min_value=datetime(2024, 7, 2), max_value=datetime(2024, 8, 1))
-    n_dias = sb.select_slider("Días", options=[1, 2, 3], value=2 if agro else 3)
-else:
-    opciones_h = sorted({24, 48, 72, U.FORECAST_HOURS})
-    horizonte = sb.select_slider("Horizonte de pronóstico", options=opciones_h, value=U.FORECAST_HOURS,
-                                 format_func=lambda h: f"{h} h")
+c_ruta, c_ajustes = st.columns([3, 1], vertical_alignment="bottom")
+ruta = c_ruta.selectbox("¿A dónde vas?", list(A.RUTAS), index=2,
+                        format_func=lambda r: f"{r} · {A.RUTAS[r]['tipo']} {A.RUTAS[r]['dificultad']}")
+info = A.RUTAS[ruta]
+UM = dict(A.UMBRALES[info["tipo"]])
 
-estado_datos = sb.container()
-
-if agro:
-    sb.subheader("Heladas")
-    umbral = sb.slider("Umbral de helada (°C)", -5.0, 3.0, 0.0, 0.5,
-                       help="Se marca helada donde la temperatura mínima del periodo es menor o igual al umbral.")
-else:
-    sb.subheader("Ruta")
-    ruta = sb.selectbox("Ruta de montaña", U.RUTAS)
-    exp = sb.expander("Umbrales de condiciones")
-    WC_MALO = exp.slider("Sensación 'mala' por debajo de (°C)", -35, -5, -15)
-    WC_REG = exp.slider("Sensación 'regular' por debajo de (°C)", -25, 5, -5)
-    V_REG = exp.slider("Viento 'regular' desde (km/h)", 10, 80, 40, 5)
-    V_MALO = exp.slider("Viento 'malo' desde (km/h)", 20, 120, 60, 5)
-    PP_MALA = exp.slider("Precipitación 'mala' desde (mm/h)", 0.2, 5.0, 1.0, 0.1)
+with c_ajustes.popover("⚙️ Ajustes", width="stretch"):
+    demo = False
+    if U.hay_demo():
+        demo = st.toggle("Modo demostración (julio 2024)", value=U.DEMO_DEFAULT,
+                         help="Usa la data de la competencia en vez del pronóstico en vivo. Sirve sin internet.")
+    if demo:
+        dia_demo = st.date_input("Día de inicio", value=datetime(2024, 7, 14),
+                                 min_value=datetime(2024, 7, 2), max_value=datetime(2024, 7, 28))
+    j0, j1 = st.slider("Jornada de cumbre (hora de salida → hora de regreso)", 0, 23, info["jornada"],
+                       help="El semáforo del día solo mira estas horas, que es cuando estás expuesto arriba.")
+    st.caption("Límites del semáforo")
+    UM["v_reg"] = st.slider("Viento 'con cuidado' desde (km/h)", 10, 60, int(UM["v_reg"]), 5)
+    UM["v_malo"] = st.slider("Viento 'no subir' desde (km/h)", 20, 100, int(UM["v_malo"]), 5)
+    UM["wc_reg"] = st.slider("Sensación 'con cuidado' bajo (°C)", -35, 0, int(UM["wc_reg"]))
+    UM["wc_malo"] = st.slider("Sensación 'no subir' bajo (°C)", -45, -5, int(UM["wc_malo"]))
+    UM["pp_malo"] = st.slider("Precipitación 'no subir' desde (mm en la jornada)", 0.5, 15.0,
+                              float(UM["pp_malo"]), 0.5)
+    forzar = (not demo) and st.button("↻ Actualizar pronóstico")
 
 # ------------------------------------------------------------------ pronóstico
 try:
@@ -123,371 +152,327 @@ except FileNotFoundError as e:
     st.error(f"No se pudo cargar el modelo: {e}")
     st.stop()
 
+aviso = None
+if not demo and forzar:
+    p = os.path.join(APP, f"gfs_cache_{HORAS_PRONOSTICO}h.npz")
+    if os.path.exists(p):
+        os.remove(p)
+    gfs_en_vivo.clear()
 try:
-    X, times, actualizado = gfs_demo(dia, n_dias) if demo else gfs_actual(horizonte)
-except Exception as e:  # noqa: BLE001
-    st.error(f"No se pudo obtener el pronóstico GFS: {e}")
-    if U.hay_demo():
-        st.info("Activa el **modo demostración** en la barra lateral para usar la data de julio 2024.")
-    st.stop()
-if len(X) == 0:
-    st.warning("No hay datos para ese periodo.")
-    st.stop()
+    X, times, actualizado, aviso = gfs_demo(dia_demo, 5) if demo else gfs_en_vivo(HORAS_PRONOSTICO)
+except Exception:  # noqa: BLE001
+    if not U.hay_demo():
+        st.error("No se pudo descargar el pronóstico y no hay datos guardados. Intenta en unos minutos.")
+        st.stop()
+    demo, aviso = True, "no hay conexión con el pronóstico en vivo; se muestran datos de demostración (julio 2024)"
+    X, times, actualizado, _ = gfs_demo(datetime(2024, 7, 14), 5)
 
-Y = correr(modelo, X, times)                                  # (H, 70, 35, 4), fila 0 = sur
+Y, D = correr(modelo, X, times)
 C = U.campos(Y)
 lat, lon, dem = modelo.wrf_lats, modelo.wrf_lons, modelo.dem
 horas = [U.a_lima(t) for t in times]
 etiq = [U.etiqueta(h) for h in horas]
 
-with estado_datos:
-    st.markdown("**Estado de los datos**")
-    fuente_txt = "Demostración (Kaggle, julio 2024)" if demo else "GFS en vivo · Open-Meteo"
-    st.caption(f"{fuente_txt}  \n"
-               f"Actualizado: {(datetime.utcfromtimestamp(actualizado) - timedelta(hours=5)).strftime('%d/%m %H:%M')}  \n"
-               f"{len(times)} horas · {etiq[0]} → {etiq[-1]} (Lima)")
-    if not demo and st.button("↻ Forzar actualización", help="Vuelve a descargar el GFS"):
-        p = os.path.join(APP, f"gfs_cache_{horizonte}h.npz")
-        if os.path.exists(p):
-            os.remove(p)
-        gfs_actual.clear()
-        st.rerun()
+puntos = A.pronostico_ruta(ruta, C, D, lat, lon, dem)
+cima = puntos[-1]
+iso0 = A.isoterma_cero(C["T"], dem, lat, lon, info["puntos"])
+ex, sol = None, None
+if not demo:
+    try:
+        ex, sol = extras(cima["lat"], cima["lon"], tuple(times))
+    except Exception:  # noqa: BLE001
+        pass
+dias = A.evaluar_dias(horas, puntos, iso0, ex, UM, (j0, j1))
+if not len(dias):
+    st.warning("No hay suficientes horas de pronóstico para evaluar la jornada de cumbre.")
+    st.stop()
+ib = A.mejor_dia(dias)
+mejor = dias.loc[ib]
+
+act_txt = datetime.fromtimestamp(actualizado, LIMA).strftime("%d/%m %H:%M")
+chips = [info["tipo"], info["dificultad"], info["dias"], f"salida típica {info['salida']}",
+         f"{puntos[0]['alt']:,} → {cima['alt']:,} m".replace(",", " ")]
+st.markdown("".join(f'<span class="chip">{c}</span>' for c in chips)
+            + f'<div style="color:#64748B;font-size:.85rem">{info["nota"]}</div>', unsafe_allow_html=True)
+if aviso:
+    st.info(f"ℹ️ {aviso[0].upper() + aviso[1:]}." + ("" if demo else f" Pronóstico del {act_txt}."))
+elif demo:
+    st.caption("🧪 Modo demostración: datos de julio 2024 de la competencia.")
 
 
-# ------------------------------------------------------------------ helpers de gráficos
-def mapa(z, titulo, escala, unidades, zmin=None, zmax=None, marcas=None, sub=None, alto=560):
-    """Heatmap con contornos del DEM. y = latitud ascendente, así la fila 0 (sur) queda abajo: norte arriba."""
-    i0, i1, j0, j1 = sub or (0, len(lat), 0, len(lon))
-    la, lo, dm = lat[i0:i1], lon[j0:j1], dem[i0:i1, j0:j1]
-    fig = go.Figure(go.Heatmap(
-        z=z[i0:i1, j0:j1], x=lo, y=la, colorscale=escala, zmin=zmin, zmax=zmax,
-        colorbar=dict(title=unidades, thickness=12), customdata=dm,
-        hovertemplate="lat %{y:.2f}, lon %{x:.2f}<br>%{z:.1f} " + unidades
-                      + "<br>altura %{customdata:.0f} m<extra></extra>"))
-    fig.add_trace(go.Contour(z=dm, x=lo, y=la, showscale=False, hoverinfo="skip",
-                             contours=dict(start=1000, end=6500, size=500 if sub else 1000, coloring="none"),
-                             line=dict(color="rgba(30,41,59,0.35)", width=1)))
-    if marcas:
-        fig.add_trace(go.Scatter(x=[m[2] for m in marcas], y=[m[1] for m in marcas], mode="markers+text",
-                                 text=[m[0] for m in marcas], textposition="top center",
-                                 textfont=dict(size=10, color=U.COLORES["texto"]), hoverinfo="skip",
-                                 marker=dict(symbol="x", size=9, color=U.COLORES["texto"])))
-    fig.update_layout(title=titulo, height=alto, margin=dict(l=10, r=10, t=40, b=10), showlegend=False,
-                      paper_bgcolor="rgba(0,0,0,0)")
-    fig.update_yaxes(scaleanchor="x", scaleratio=1, title="Latitud", range=[la.min(), la.max()], constrain="domain")
-    fig.update_xaxes(title="Longitud", range=[lo.min(), lo.max()], constrain="domain")
-    return fig
+# ------------------------------------------------------------------ 1. ¿Qué día conviene subir?
+def ent(x):
+    return f"{int(round(float(x)))}"
 
 
-def linea(titulo, alto=300):
-    f = go.Figure()
-    f.update_layout(title=titulo, height=alto, margin=dict(l=10, r=10, t=70 if titulo else 40, b=10),
-                    hovermode="x unified", paper_bgcolor="rgba(0,0,0,0)",
-                    legend=dict(orientation="h", y=1.0, yanchor="bottom", x=0, xanchor="left"))
-    return f
+def mil(x):
+    return f"{x:,.0f}".replace(",", " ")
 
 
-MARCAS_LOC = [(n, la_, lo_) for n, (la_, lo_, _) in U.LOCALIDADES.items()]
+def fecha_larga(d):
+    return f"{U.DIAS_L[d.weekday()]} {d.strftime('%d/%m')}"
 
 
-# ================================================================== MODO AGRICULTURA
-def modo_agricultura():
-    T = C["T"]
-    tmin, hmin = T.min(0), T.argmin(0)
-    helada = tmin <= umbral
-
-    st.title("🌾 Clima a 3 km para el agro")
-    st.caption(f"{etiq[0]} a {etiq[-1]} (hora de Lima) · {len(times)} horas · "
-               f"modelo MISOR ({len(modelo.redes)} redes + modelo lineal)")
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Mínima en la región", f"{tmin.min():.1f} °C")
-    c2.metric("Territorio con helada", f"{100 * helada.mean():.0f} %", help=f"Mínima ≤ {umbral:.1f} °C")
-    ih, jh = U.indice_cercano(lat, lon, *U.LOCALIDADES["Huaraz"][:2])
-    c3.metric("Mínima en Huaraz", f"{tmin[ih, jh]:.1f} °C")
-    loc_helada = [n for n, (la_, lo_, _) in U.LOCALIDADES.items()
-                  if tmin[U.indice_cercano(lat, lon, la_, lo_)] <= umbral]
-    c4.metric("Localidades con helada", f"{len(loc_helada)} de {len(U.LOCALIDADES)}")
-
-    tab1, tab2, tab3 = st.tabs(["🗺️ Mapa por hora", "❄️ Alerta de heladas", "📍 Pronóstico en un punto"])
-
-    with tab1:
-        a, b = st.columns([1, 3])
-        var = a.radio("Variable", ["Temperatura", "Humedad", "Viento"])
-        lado = a.toggle("GFS vs MISOR", value=True, help="Compara lado a lado el GFS global (~27 km) con MISOR (3 km)")
-        k = b.select_slider("Hora (Lima)", options=list(range(len(times))), format_func=lambda i: etiq[i],
-                            key="agro_hora")
-        Z, esc, uni = {"Temperatura": (T, "RdBu_r", "°C"), "Humedad": (C["RH"], "Blues", "%"),
-                       "Viento": (C["VEL"], "Viridis", "km/h")}[var]
-        zmin, zmax = float(np.percentile(Z, 1)), float(np.percentile(Z, 99))
-        if lado:
-            G = U.gfs_a_wrf(X[k], lat, lon)
-            Gz = {"Temperatura": U.k_a_c(G[..., 1]), "Humedad": G[..., 0],
-                  "Viento": U.ms_a_kmh(np.hypot(G[..., 2], G[..., 3]))}[var]
-            l, r = st.columns(2)
-            l.plotly_chart(mapa(Gz, "GFS global (~27 km)", esc, uni, zmin, zmax, MARCAS_LOC), width="stretch")
-            r.plotly_chart(mapa(Z[k], "MISOR (3 km)", esc, uni, zmin, zmax, MARCAS_LOC), width="stretch")
-            st.caption("El GFS no distingue valles de cumbres; MISOR sí, porque aprende del relieve. "
-                       "Las líneas grises son curvas de nivel cada 1000 m.")
-        else:
-            st.plotly_chart(mapa(Z[k], f"{var} · {etiq[k]}", esc, uni, zmin, zmax, MARCAS_LOC, alto=680),
-                            width="stretch")
-        if var == "Viento":
-            st.info("El viento es la variable menos precisa del modelo: úsalo como referencia de nivel "
-                    "(bajo / medio / alto), no como cifra exacta.")
-
-    with tab2:
-        l, r = st.columns([3, 2])
-        fig = mapa(tmin, f"Temperatura mínima del periodo · helada ≤ {umbral:.1f} °C (borde rojo)", "RdBu_r", "°C",
-                   float(np.percentile(tmin, 1)), float(np.percentile(tmin, 99)), MARCAS_LOC, alto=640)
-        if helada.any() and not helada.all():
-            fig.add_trace(go.Contour(z=helada.astype(float), x=lon, y=lat, showscale=False, hoverinfo="skip",
-                                     contours=dict(start=0.5, end=0.5, coloring="none"),
-                                     line=dict(color=U.COLORES["alerta"], width=2.5)))
-        l.plotly_chart(fig, width="stretch")
-        with r:
-            st.subheader("Por localidad")
-            filas = []
-            for nombre, (la_, lo_, nota) in U.LOCALIDADES.items():
-                i, j = U.indice_cercano(lat, lon, la_, lo_)
-                filas.append({"Lugar": nombre, "Altura (m)": int(dem[i, j]),
-                              "T mín (°C)": round(float(tmin[i, j]), 1),
-                              "Hora de la mínima": etiq[hmin[i, j]],
-                              "Helada": "❄️ Sí" if tmin[i, j] <= umbral else "No"})
-            df = pd.DataFrame(filas).sort_values("T mín (°C)")
-            st.dataframe(df, hide_index=True, width="stretch")
-            if helada.any():
-                hora_tipica = pd.Series([horas[h].strftime("%H:00") for h in hmin[helada]]).mode()[0]
-                st.error(f"**Alerta de helada** en el {100 * helada.mean():.0f} % de la región, sobre todo por "
-                         f"encima de {np.percentile(dem[helada], 10):.0f} m. Hora más fría típica: "
-                         f"**{hora_tipica}** (Lima).")
-                if loc_helada:
-                    st.markdown("Localidades afectadas: " + ", ".join(f"**{n}**" for n in loc_helada))
-                st.caption("Recomendación: cubrir cultivos sensibles y proteger animales antes de la madrugada.")
-            else:
-                st.success("No se esperan heladas con este umbral en el periodo.")
-            st.download_button("⬇️ Descargar tabla (CSV)", df.to_csv(index=False).encode("utf-8"),
-                               "misor_heladas.csv", "text/csv")
-
-    with tab3:
-        a, b = st.columns([1, 3])
-        lugar = a.selectbox("Localidad", list(U.LOCALIDADES) + ["Coordenadas propias"])
-        if lugar == "Coordenadas propias":
-            plat = a.number_input("Latitud", float(lat.min()), float(lat.max()), -9.53, 0.01, format="%.3f")
-            plon = a.number_input("Longitud", float(lon.min()), float(lon.max()), -77.53, 0.01, format="%.3f")
-        else:
-            plat, plon, nota = U.LOCALIDADES[lugar]
-            a.caption(nota)
-        alt_pix = float(U.bilineal_punto(dem, lat, lon, plat, plon))
-        Tp = U.bilineal_punto(T, lat, lon, plat, plon)
-        RHp = U.bilineal_punto(C["RH"], lat, lon, plat, plon)
-        Vp = U.bilineal_punto(C["VEL"], lat, lon, plat, plon)
-        G = U.gfs_a_wrf(X, lat, lon)
-        Tg = U.k_a_c(U.bilineal_punto(G[..., 1], lat, lon, plat, plon))
-        a.metric("Altura del terreno (3 km)", f"{alt_pix:.0f} m")
-        a.metric("Mínima", f"{Tp.min():.1f} °C", help=f"{etiq[int(Tp.argmin())]}")
-        a.metric("Máxima", f"{Tp.max():.1f} °C", help=f"{etiq[int(Tp.argmax())]}")
-        with b:
-            st.subheader(f"{lugar if lugar != 'Coordenadas propias' else 'Punto elegido'} · "
-                         f"{plat:.3f}, {plon:.3f}")
-            f1 = linea("Temperatura (°C)", 320)
-            f1.add_trace(go.Scatter(x=horas, y=Tp, name="MISOR (3 km)",
-                                    line=dict(width=3, color=U.COLORES["primario"])))
-            f1.add_trace(go.Scatter(x=horas, y=Tg, name="GFS (~27 km)",
-                                    line=dict(dash="dot", color=U.COLORES["acento"])))
-            f1.add_hline(y=umbral, line=dict(color=U.COLORES["alerta"], dash="dash"),
-                         annotation_text="umbral de helada")
-            st.plotly_chart(f1, width="stretch")
-            x1, x2 = st.columns(2)
-            f2 = linea("Humedad relativa (%)", 260)
-            f2.add_trace(go.Scatter(x=horas, y=RHp, line=dict(color="#2B7BBA"), name="HR"))
-            f2.update_yaxes(range=[0, 100])
-            x1.plotly_chart(f2, width="stretch")
-            f3 = linea("Viento (km/h)", 260)
-            f3.add_trace(go.Scatter(x=horas, y=Vp, line=dict(color="#4D9A6A"), name="Viento"))
-            x2.plotly_chart(f3, width="stretch")
-        tabla = pd.DataFrame({"Hora (Lima)": etiq, "T (°C)": np.round(Tp, 1), "T GFS (°C)": np.round(Tg, 1),
-                              "HR (%)": np.round(RHp).astype(int), "Viento (km/h)": np.round(Vp, 1),
-                              "Nivel de viento": U.nivel_viento(Vp)})
-        with st.expander("Ver tabla hora por hora"):
-            st.dataframe(tabla, hide_index=True, width="stretch")
-
-
-# ================================================================== MODO MONTAÑA
-def modo_montana():
-    puntos = U.puntos_ruta(ruta)
-    filas = []
-    for nombre, la_, lo_, alt in puntos:
-        i, j = U.indice_cercano(lat, lon, la_, lo_)
-        alt_dem = float(U.bilineal_punto(dem, lat, lon, la_, lo_))
-        t_mod = U.bilineal_punto(C["T"], lat, lon, la_, lo_)
-        t_c = U.corregir_altitud(t_mod, alt, alt_dem)
-        v = U.bilineal_punto(C["VEL"], lat, lon, la_, lo_)
-        filas.append(dict(nombre=nombre, lat=la_, lon=lo_, alt=alt, alt_dem=alt_dem, i=i, j=j, t=t_c, v=v,
-                          hr=U.bilineal_punto(C["RH"], lat, lon, la_, lo_), wc=U.sensacion_termica(t_c, v)))
-    cima = max(filas, key=lambda f: f["alt"])
-
-    ex = None
-    if not demo:
-        try:
-            ex = extras(cima["lat"], cima["lon"], tuple(times))
-        except Exception:  # noqa: BLE001
-            st.sidebar.warning("No se pudo obtener precipitación y nubosidad; la ventana usa solo el modelo.")
-
-    # Cada hora: manda el peor punto de la ruta
-    wc_min = np.min([f["wc"] for f in filas], 0)
-    v_max = np.max([f["v"] for f in filas], 0)
-    estado = U.clasificar(wc_min, v_max, WC_MALO, WC_REG, V_MALO, V_REG)
-    motivo = [[] for _ in times]
-    for k in range(len(times)):
-        if wc_min[k] < WC_REG:
-            motivo[k].append(f"frío (sensación {wc_min[k]:.0f} °C)")
-        if v_max[k] > V_REG:
-            motivo[k].append(f"viento {v_max[k]:.0f} km/h")
-    if ex is not None:
-        agua = (ex["lluvia"].fillna(0) + ex["nieve"].fillna(0) * 10).values     # nieve cm -> ~mm de agua
-        estado[(agua >= 0.2) & (estado == "Bueno")] = "Regular"
-        estado[agua >= PP_MALA] = "Malo"
-        for k in np.where(agua >= 0.2)[0]:
-            motivo[k].append(f"precipitación {agua[k]:.1f} mm/h")
-    motivo = [", ".join(m) if m else "sin alertas" for m in motivo]
-
-    st.title(f"🏔️ {ruta}")
-    st.caption(f"{etiq[0]} a {etiq[-1]} (hora de Lima) · {len(puntos)} niveles de "
-               f"{puntos[0][3]} a {puntos[-1][3]} m · modelo MISOR a 3 km"
-               + (" · precipitación y nubosidad: Open-Meteo" if ex is not None else ""))
-
-    dur, a, b = U.mejor_ventana(estado)
-    tipo = "buena"
-    if not dur:
-        dur, a, b = U.mejor_ventana(estado, ("Bueno", "Regular"))
-        tipo = "regular"
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Mejor ventana" + (" (regular)" if tipo == "regular" and dur else ""),
-              f"{dur} h" if dur else "Ninguna", help="Horas seguidas sin condiciones malas en ningún nivel de la ruta")
-    c2.metric(f"Inicio ({U.DIAS[horas[a].weekday()]} {horas[a].strftime('%d/%m')})" if dur else "Inicio",
-              horas[a].strftime("%H:%M") if dur else "—")
-    c3.metric(f"Mínima en cumbre ({cima['alt']} m)", f"{cima['t'].min():.0f} °C",
-              help=f"Corregida desde el píxel de 3 km a {cima['alt_dem']:.0f} m")
-    c4.metric("Sensación mínima en cumbre", f"{cima['wc'].min():.0f} °C")
-    if dur:
-        fin = horas[b] + timedelta(hours=1)
-        txt = f"**Recomendación:** mejor ventana {tipo} del {U.etiqueta(horas[a], True)} al {U.etiqueta(fin, True)} (Lima)"
-        (st.success if tipo == "buena" else st.warning)(
-            txt + (": sin viento fuerte ni frío extremo en ningún nivel de la ruta." if tipo == "buena"
-                   else ": no hay horas buenas; es el tramo más largo sin condiciones malas."))
-    else:
-        st.error("Todo el periodo tiene condiciones malas en algún nivel de la ruta. No se recomienda salir.")
-
-    tab1, tab2, tab3 = st.tabs(["🟢 Ventana de buen tiempo", "📈 Perfil de ruta", "🗺️ Condiciones actuales"])
-
-    with tab1:
-        df = pd.DataFrame({"hora": horas, "txt": [f"{e}: {m}" for e, m in zip(estado, motivo)], "cod": estado})
-        df["dia"] = [f"{U.DIAS[h.weekday()]} {h.strftime('%d/%m')}" for h in df.hora]
-        df["h"] = df.hora.dt.hour
-        orden = sorted(df.dia.unique(), key=lambda d: df[df.dia == d].hora.min())
-        piv = df.pivot_table(index="dia", columns="h", values="txt", aggfunc="first").reindex(orden)
-        pcod = df.pivot_table(index="dia", columns="h", values="cod", aggfunc="first").reindex(orden)
-        z = pcod.apply(lambda c: c.map({"Bueno": 0, "Regular": 1, "Malo": 2})).values.astype(float)
-        fig = go.Figure(go.Heatmap(
-            z=z, x=[f"{h:02d}h" for h in piv.columns], y=list(piv.index), zmin=0, zmax=2, showscale=False,
-            colorscale=[[0, U.COLOR_ESTADO["Bueno"]], [0.5, U.COLOR_ESTADO["Regular"]], [1, U.COLOR_ESTADO["Malo"]]],
-            xgap=2, ygap=2, text=piv.values, hovertemplate="%{y} %{x}<br>%{text}<extra></extra>"))
-        fig.update_layout(height=100 + 48 * len(piv), margin=dict(l=10, r=10, t=10, b=10),
-                          yaxis_autorange="reversed", paper_bgcolor="rgba(0,0,0,0)")
-        st.plotly_chart(fig, width="stretch")
-        st.caption("🟢 Bueno · 🟡 Regular · 🔴 Malo. Pasa el cursor para ver el motivo. Cada hora toma el peor nivel "
-                   f"de la ruta. Malo: sensación < {WC_MALO} °C o viento > {V_MALO} km/h; "
-                   f"Regular: sensación < {WC_REG} °C o viento > {V_REG} km/h.")
-        k = int(np.argmin(wc_min))
-        st.markdown(f"**Hora más dura:** {etiq[k]} · sensación de {wc_min[k]:.0f} °C y viento de hasta "
-                    f"{v_max[k]:.0f} km/h ({U.nivel_viento(v_max[k])}).")
-        resumen = pd.Series(estado).value_counts().reindex(["Bueno", "Regular", "Malo"]).fillna(0).astype(int)
-        st.markdown(" · ".join(f"**{n}:** {c} h" for n, c in resumen.items()))
-
-    with tab2:
-        k = st.select_slider("Hora (Lima)", options=list(range(len(times))), format_func=lambda i: etiq[i],
-                             value=a if dur else 0, key=f"perfil_{ruta}")
-        alts = [f["alt"] for f in filas]
-        l, r = st.columns(2)
-        f1 = linea(f"Temperatura vs altitud · {etiq[k]}", 380)
-        f1.add_trace(go.Scatter(x=[f["t"][k] for f in filas], y=alts, mode="lines+markers", name="Temperatura",
-                                line=dict(color=U.COLORES["primario"], width=3), marker=dict(size=9)))
-        f1.add_trace(go.Scatter(x=[f["wc"][k] for f in filas], y=alts, mode="lines+markers", name="Sensación térmica",
-                                line=dict(color=U.COLORES["acento"], width=3, dash="dot"), marker=dict(size=9)))
-        f1.add_vline(x=0, line=dict(color="#94A3B8", dash="dash"))
-        f1.update_layout(hovermode="y unified")
-        f1.update_xaxes(title="°C")
-        f1.update_yaxes(title="Altitud (m)")
-        l.plotly_chart(f1, width="stretch")
-        f2 = linea(f"Viento por nivel · {etiq[k]}", 380)
-        vk = [float(f["v"][k]) for f in filas]
-        f2.add_trace(go.Bar(x=vk, y=[f"{al} m" for al in alts], orientation="h", name="Viento",
-                            marker_color=[U.COLOR_ESTADO["Malo"] if v > V_MALO else
-                                          U.COLOR_ESTADO["Regular"] if v > V_REG else "#64748B" for v in vk],
-                            text=[str(n) for n in U.nivel_viento(vk)], textposition="auto"))
-        f2.update_xaxes(title="km/h")
-        f2.update_layout(hovermode="closest")
-        r.plotly_chart(f2, width="stretch")
-        tabla = pd.DataFrame([{
-            "Nivel": f["nombre"], "Altitud (m)": f["alt"], "Píxel 3 km (m)": int(f["alt_dem"]),
-            "Temp. corregida (°C)": round(float(f["t"][k]), 1), "Sensación (°C)": round(float(f["wc"][k]), 1),
-            "Viento": str(U.nivel_viento(f["v"][k])), "Humedad (%)": int(f["hr"][k]),
-            "Mínima del periodo (°C)": round(float(f["t"].min()), 1)} for f in filas])
-        st.dataframe(tabla, hide_index=True, width="stretch")
-        st.caption("Temperatura corregida de la altura del píxel de 3 km a la altitud real del nivel "
-                   "(−6.5 °C por cada 1000 m). El viento del modelo es cerca del suelo y a escala de 3 km: "
-                   "en crestas y cumbres suele ser más fuerte, por eso se muestra como nivel.")
-
-    with tab3:
-        k = st.select_slider("Hora del mapa (Lima)", options=list(range(len(times))), format_func=lambda i: etiq[i],
-                             value=a if dur else 0, key=f"mapa_{ruta}")
-        l, r = st.columns([3, 2])
-        i0, i1 = max(min(f["i"] for f in filas) - 7, 0), min(max(f["i"] for f in filas) + 8, len(lat))
-        j0, j1 = max(min(f["j"] for f in filas) - 7, 0), min(max(f["j"] for f in filas) + 8, len(lon))
-        fig = mapa(C["T"][k], f"Temperatura a 3 km · {etiq[k]}", "RdBu_r", "°C", sub=(i0, i1, j0, j1), alto=600)
-        fig.add_trace(go.Scatter(x=[f["lon"] for f in filas], y=[f["lat"] for f in filas], mode="lines+markers",
-                                 line=dict(color=U.COLORES["texto"], width=3),
-                                 marker=dict(size=10, color=[U.COLOR_ESTADO[e] for e in
-                                                             U.clasificar([f["wc"][k] for f in filas],
-                                                                          [f["v"][k] for f in filas],
-                                                                          WC_MALO, WC_REG, V_MALO, V_REG)],
-                                             line=dict(width=1.5, color="white")),
-                                 text=[f"{f['nombre']}<br>{f['t'][k]:.0f} °C · sensación {f['wc'][k]:.0f} °C"
-                                       for f in filas], hovertemplate="%{text}<extra></extra>"))
-        l.plotly_chart(fig, width="stretch")
-        with r:
-            st.subheader(f"En la cumbre ({cima['alt']} m)")
-            m1, m2 = st.columns(2)
-            m1.metric("Temperatura", f"{cima['t'][k]:.0f} °C")
-            m2.metric("Sensación", f"{cima['wc'][k]:.0f} °C")
-            m1.metric("Viento", str(U.nivel_viento(cima["v"][k])),
-                      help=f"{cima['v'][k]:.0f} km/h según el modelo (referencia: el viento es la variable menos precisa)")
-            m2.metric("Humedad", f"{cima['hr'][k]:.0f} %")
-            if ex is not None:
-                st.markdown("**Precipitación, nevada y nubosidad** (Open-Meteo)")
-                fx = linea("", 300)
-                fx.add_trace(go.Bar(x=horas, y=ex["lluvia"].values, name="Lluvia (mm/h)", marker_color="#2B7BBA"))
-                fx.add_trace(go.Bar(x=horas, y=ex["nieve"].values, name="Nevada (cm/h)", marker_color="#94A3B8"))
-                fx.add_trace(go.Scatter(x=horas, y=ex["nubes"].values, name="Nubosidad (%)", yaxis="y2",
-                                        line=dict(color=U.COLORES["acento"])))
-                fx.add_vline(x=horas[k], line=dict(color=U.COLORES["texto"], dash="dot"))
-                fx.update_layout(barmode="stack", margin=dict(l=10, r=10, t=50, b=10),
-                                 yaxis2=dict(overlaying="y", side="right", range=[0, 100], showgrid=False))
-                st.plotly_chart(fx, width="stretch")
-                st.caption(f"En la hora elegida: lluvia {np.nan_to_num(ex['lluvia'].iloc[k]):.1f} mm/h · "
-                           f"nevada {np.nan_to_num(ex['nieve'].iloc[k]):.1f} cm/h · "
-                           f"nubosidad {np.nan_to_num(ex['nubes'].iloc[k]):.0f} %")
-            else:
-                st.caption("Precipitación y nubosidad solo están disponibles con el pronóstico en vivo.")
-    st.caption("Herramienta de apoyo: no reemplaza el criterio de un guía certificado.")
-
-
-# ------------------------------------------------------------------ render
-if agro:
-    modo_agricultura()
-else:
-    modo_montana()
-
-st.markdown(f'<div class="misor-footer">MISOR · Hackathon IA PUCP 2026 · Score Kaggle: {U.SCORE_KAGGLE} · '
-            f'<a href="https://github.com/miguelcast27/misor" target="_blank">GitHub</a></div>',
+color = U.COLOR_ESTADO[mejor["estado"]]
+lluvia_txt = (f" · 💧 {mejor['pp']:.1f} mm" if pd.notna(mejor.get("pp", np.nan)) else "")
+st.markdown(f"""<div class="hero" style="background:linear-gradient(135deg,{color} 0%,{P_} 140%)">
+<div class="k">{'Mejor día para la cumbre' if mejor['estado'] != 'Malo' else 'Ningún día bueno en el pronóstico'}</div>
+<div class="t">{mejor['icono']} {fecha_larga(mejor['fecha']).capitalize()} · {A.FRASE[mejor['estado']]}</div>
+<div class="d">Jornada {j0:02d}:00–{j1:02d}:00 · cumbre {mejor['t_min_cumbre']:.0f} °C
+(sensación {mejor['wc_min']:.0f} °C) · viento {A.nivel_viento_txt(mejor['v_max'])} del {mejor['dir_cumbre']}{lluvia_txt}
+· 0 °C a {mil(mejor['iso0'])} m · confianza {mejor['confianza'].lower()}<br>{A.frase_dia(mejor)}</div></div>""",
             unsafe_allow_html=True)
+
+tarjetas = []
+for k, f in dias.iterrows():
+    col = U.COLOR_ESTADO[f["estado"]]
+    extra = ""
+    if pd.notna(f.get("pp", np.nan)):
+        extra = f"<div>💧 {f['pp']:.1f} mm · ☁️ {f['nubes']:.0f}%</div>"
+        if f.get("pp_tarde", 0) >= 2:
+            extra += "<div class='c'>⚠️ lluvia en la tarde: baja temprano</div>"
+    tarjetas.append(
+        f"<div class='dia{' top' if k == ib else ''}' style='border-top:5px solid {col}'>"
+        f"<div class='f'>{fecha_larga(f['fecha']).capitalize()}</div><div class='ic'>{f['icono']}</div>"
+        f"<div class='e' style='color:{col}'>{A.EMOJI[f['estado']]} {A.FRASE[f['estado']]}</div>"
+        f"<div>🌡️ {f['t_min_cumbre']:.0f}° · sensación {f['wc_min']:.0f}°</div>"
+        f"<div>💨 {A.nivel_viento_txt(f['v_max']).capitalize()} ({f['v_max']:.0f} km/h, {f['dir_cumbre']})</div>"
+        f"{extra}<div>🧊 0 °C a {mil(f['iso0'])} m</div>"
+        f"<div class='c'>Confianza {f['confianza'].lower()}</div></div>")
+st.markdown(f"<div class='dias'>{''.join(tarjetas)}</div>", unsafe_allow_html=True)
+st.caption("Cada día mira solo la jornada de cumbre y el punto más exigente de la ruta. "
+           "Desliza para ver más días →")
+
+
+# ------------------------------------------------------------------ tabla por altitud (para la ficha y la pestaña)
+TRAMOS = [("Madrugada", 0, 5), ("Mañana", 6, 11), ("Tarde", 12, 17), ("Noche", 18, 23)]
+
+
+def tabla_altitud(fecha):
+    hidx = pd.DatetimeIndex(horas)
+    filas = []
+    for p in reversed(puntos):
+        fila = {"Punto": f"{p['nombre']} ({mil(p['alt'])} m)"}
+        for nombre, a, b in TRAMOS:
+            m = (hidx.date == fecha) & (hidx.hour >= a) & (hidx.hour <= b)
+            if m.any():
+                fila[nombre] = (float(p["t"][m].min()), float(p["wc"][m].min()), float(p["v"][m].max()),
+                                pd.Series(p["dir"][m]).mode().iat[0])
+            else:
+                fila[nombre] = None
+        filas.append(fila)
+    return filas
+
+
+def tabla_plana(filas):
+    out = []
+    for f in filas:
+        r = {"Punto": f["Punto"]}
+        for n, *_ in TRAMOS:
+            v = f[n]
+            r[n] = "—" if v is None else f"{v[0]:.0f}° (sens. {v[1]:.0f}°) · {v[2]:.0f} km/h {v[3]}"
+        out.append(r)
+    return pd.DataFrame(out)
+
+
+def color_temp(t):
+    escala = [(-25, "#3B4CC0"), (-15, "#6E8FEA"), (-8, "#AFC8F6"), (0, "#E8EEF8"), (6, "#F6D8B8"), (14, "#F2A475")]
+    for lim, c in escala:
+        if t <= lim:
+            return c
+    return "#E7735A"
+
+
+# ------------------------------------------------------------------ compartir y llevar sin señal
+generado = datetime.now(LIMA).strftime("%d/%m/%Y %H:%M")
+c1, c2 = st.columns(2)
+c1.link_button("📲 Compartir por WhatsApp", A.link_whatsapp(A.texto_whatsapp(ruta, dias, f"pronóstico del {act_txt}")),
+               width="stretch")
+c2.download_button("📥 Descargar ficha (se abre sin internet)",
+                   A.ficha_html(ruta, info, dias, tabla_plana(tabla_altitud(mejor["fecha"])), generado),
+                   file_name=f"misor_{ruta.lower().replace(' ', '_')}.html", mime="text/html",
+                   width="stretch")
+
+# ------------------------------------------------------------------ pestañas de detalle
+tab_alt, tab_hora, tab_mapa, tab_info = st.tabs(["⛰️ Por altitud", "🕐 Hora por hora", "🗺️ Mapa", "ℹ️ Cómo funciona"])
+opciones_dia = list(dias.fecha)
+
+
+def elegir_dia(clave):
+    return st.pills("Día", opciones_dia, default=mejor["fecha"], key=clave, format_func=fecha_larga) or mejor["fecha"]
+
+
+with tab_alt:
+    fecha = elegir_dia("dia_alt")
+    filas = tabla_altitud(fecha)
+    iso_dia = float(np.nanmedian(iso0[pd.DatetimeIndex(horas).date == fecha]))
+    html = ["<div class='tabla-alt'><table><tr><th></th>"
+            + "".join(f"<th>{n}<br><span style='font-weight:400'>{a:02d}–{b + 1:02d} h</span></th>"
+                      for n, a, b in TRAMOS) + "</tr>"]
+    for f, p in zip(filas, reversed(puntos)):
+        hielo = " 🧊" if p["alt"] >= iso_dia else ""
+        html.append(f"<tr><td class='n'>{p['nombre']}{hielo}<br><span style='font-weight:400;color:#64748B'>"
+                    f"{mil(p['alt'])} m</span></td>")
+        for n, *_ in TRAMOS:
+            v = f[n]
+            if v is None:
+                html.append("<td style='background:#F8FAFC;color:#94A3B8'>—</td>")
+                continue
+            borde = (f"box-shadow:inset 0 0 0 2px {U.COLOR_ESTADO['Malo']};" if v[2] > UM["v_malo"] else
+                     f"box-shadow:inset 0 0 0 2px {U.COLOR_ESTADO['Regular']};" if v[2] > UM["v_reg"] else "")
+            html.append(f"<td style='background:{color_temp(v[0])};{borde}'><b>{ent(v[0])}°</b> "
+                        f"<span style='color:#334155'>({ent(v[1])}°)</span><br>"
+                        f"<span style='font-size:.8rem'>💨 {v[2]:.0f} {v[3]}</span></td>")
+        html.append("</tr>")
+    html.append("</table></div>")
+    st.markdown("".join(html), unsafe_allow_html=True)
+    st.caption(f"Temperatura mínima y (sensación térmica) de cada tramo; viento máximo en km/h y de dónde sopla. "
+               f"🧊 = sobre la isoterma de 0 °C del día (~{mil(iso_dia)} m). Borde amarillo o rojo = viento "
+               f"'con cuidado' o 'no subir'. La temperatura se corrige del píxel de 3 km a la altitud real "
+               f"(−6.5 °C cada 1000 m); el viento del modelo es cerca del suelo, en crestas suele ser mayor.")
+    if sol is not None and fecha in sol.index:
+        s = sol.loc[fecha]
+        uv = f" · índice UV máximo {s['uv_max']:.0f} (usa lentes y bloqueador)" if pd.notna(s["uv_max"]) else ""
+        st.markdown(f"🌅 Sale el sol **{s['sale']:%H:%M}** · se pone **{s['pone']:%H:%M}**{uv}")
+
+with tab_hora:
+    fecha = elegir_dia("dia_hora")
+    hidx = pd.DatetimeIndex(horas)
+    m = hidx.date == fecha
+    hx = list(hidx[m])
+    paleta = ["#94A3B8", "#38BDF8", "#2B7BBA", "#1E3A5F", "#0F172A"][-len(puntos):]
+
+    f1 = go.Figure()
+    for p, c in zip(puntos, paleta):
+        f1.add_trace(go.Scatter(x=hx, y=p["wc"][m], name=f"{p['nombre']} ({p['alt']} m)",
+                                line=dict(color=c, width=2.5)))
+    f1.add_hline(y=UM["wc_reg"], line=dict(color=U.COLOR_ESTADO["Regular"], dash="dash"),
+                 annotation_text="con cuidado", annotation_position="bottom right")
+    f1.add_vrect(x0=hx[0].replace(hour=j0), x1=hx[0].replace(hour=j1), fillcolor="#38BDF8", opacity=0.08,
+                 line_width=0, annotation_text="jornada", annotation_position="top left")
+    f1.update_layout(title="Sensación térmica por punto de la ruta (°C)", height=340, hovermode="x unified",
+                     margin=dict(l=10, r=10, t=60, b=10), legend=dict(orientation="h", y=-0.2))
+    f1.update_xaxes(**HORA_EJE)
+    st.plotly_chart(f1, width="stretch")
+
+    a, b = st.columns(2)
+    f2 = go.Figure()
+    f2.add_trace(go.Scatter(x=hx, y=cima["v"][m], name="Cumbre · modelo MISOR (cerca del suelo)",
+                            line=dict(color=P_, width=3)))
+    if ex is not None and ex["v500"].iloc[np.where(m)[0]].notna().any():
+        f2.add_trace(go.Scatter(x=hx, y=ex["v500"].iloc[np.where(m)[0]], name="Viento libre a ~5 600 m (Open-Meteo)",
+                                line=dict(color="#94A3B8", dash="dot")))
+    f2.add_hrect(y0=UM["v_reg"], y1=UM["v_malo"], fillcolor=U.COLOR_ESTADO["Regular"], opacity=0.12, line_width=0)
+    f2.add_hrect(y0=UM["v_malo"], y1=max(120, UM["v_malo"] + 10), fillcolor=U.COLOR_ESTADO["Malo"], opacity=0.10,
+                 line_width=0)
+    f2.update_yaxes(range=[0, max(UM["v_malo"] + 15, float(np.nanmax(cima["v"][m])) + 10)])
+    f2.update_layout(title="Viento (km/h)", height=320, hovermode="x unified", margin=dict(l=10, r=10, t=60, b=10),
+                     legend=dict(orientation="h", y=-0.25))
+    f2.update_xaxes(**HORA_EJE)
+    a.plotly_chart(f2, width="stretch")
+
+    f3 = go.Figure()
+    f3.add_trace(go.Scatter(x=hx, y=iso0[m], name="Isoterma 0 °C · MISOR", line=dict(color=P_, width=3)))
+    if ex is not None and ex["iso0_om"].iloc[np.where(m)[0]].notna().any():
+        f3.add_trace(go.Scatter(x=hx, y=ex["iso0_om"].iloc[np.where(m)[0]], name="Isoterma 0 °C · Open-Meteo",
+                                line=dict(color="#94A3B8", dash="dot")))
+    for p in puntos:
+        f3.add_hline(y=p["alt"], line=dict(color="#CBD5E1", width=1),
+                     annotation_text=p["nombre"], annotation_position="right", annotation_font_size=10)
+    f3.update_layout(title="Isoterma de 0 °C vs. altitud de tus campos (m)", height=320, hovermode="x unified",
+                     margin=dict(l=10, r=80, t=60, b=10), legend=dict(orientation="h", y=-0.25))
+    f3.update_xaxes(**HORA_EJE)
+    b.plotly_chart(f3, width="stretch")
+    st.caption("Si la isoterma de 0 °C pasa por encima de tus campos, la nieve se ablanda y aumenta el riesgo de "
+               "caída de rocas, hielo y avalanchas: conviene salir más temprano.")
+
+    if ex is not None and ex["lluvia"].iloc[np.where(m)[0]].notna().any():
+        e = ex.iloc[np.where(m)[0]]
+        f4 = go.Figure()
+        f4.add_trace(go.Bar(x=hx, y=e["lluvia"], name="Precipitación (mm/h)", marker_color="#2B7BBA"))
+        f4.add_trace(go.Bar(x=hx, y=e["nieve"], name="Nevada (cm/h)", marker_color="#A5B4FC"))
+        f4.add_trace(go.Scatter(x=hx, y=e["nubes"], name="Nubosidad (%)", yaxis="y2",
+                                line=dict(color="#94A3B8")))
+        f4.update_layout(title="Precipitación y nubes en la cumbre (Open-Meteo)", barmode="stack", height=300,
+                         hovermode="x unified", margin=dict(l=10, r=10, t=60, b=10), legend=dict(orientation="h", y=-0.25),
+                         yaxis2=dict(overlaying="y", side="right", range=[0, 100], showgrid=False))
+        f4.update_xaxes(**HORA_EJE)
+        st.plotly_chart(f4, width="stretch")
+    elif demo:
+        st.caption("La precipitación, las nubes y el viento en altura solo están disponibles con el pronóstico en vivo.")
+
+    with st.expander("Ver tabla hora por hora (cumbre)"):
+        st.dataframe(pd.DataFrame({
+            "Hora": [U.etiqueta(h) for h in hx], "Temp. (°C)": np.round(cima["t"][m], 1),
+            "Sensación (°C)": np.round(cima["wc"][m], 1), "Viento (km/h)": np.round(cima["v"][m]).astype(int),
+            "Dirección": cima["dir"][m], "Humedad (%)": np.round(cima["hr"][m]).astype(int),
+            "Isoterma 0 °C (m)": np.round(iso0[m], -1).astype(int)}), hide_index=True, width="stretch")
+
+with tab_mapa:
+    fecha = elegir_dia("dia_mapa")
+    hidx = pd.DatetimeIndex(horas)
+    idx_dia = [i for i in range(len(horas)) if hidx[i].date() == fecha]
+    k = st.select_slider("Hora", options=idx_dia, value=min(idx_dia, key=lambda i: abs(hidx[i].hour - j0)),
+                         format_func=lambda i: hidx[i].strftime("%H:00"))
+    ii = [U.indice_cercano(lat, lon, p["lat"], p["lon"]) for p in puntos]
+    i0, i1 = max(min(i for i, _ in ii) - 5, 0), min(max(i for i, _ in ii) + 6, len(lat))
+    j0m, j1m = max(min(j for _, j in ii) - 5, 0), min(max(j for _, j in ii) + 6, len(lon))
+    la, lo = lat[i0:i1], lon[j0m:j1m]
+    var = st.segmented_control("Ver", ["Temperatura", "Viento"], default="Temperatura") or "Temperatura"
+    Z, esc, uni = ((C["T"][k], "RdBu_r", "°C") if var == "Temperatura" else (C["VEL"][k], "Viridis", "km/h"))
+    sombra = U.sombreado(dem)
+    fig = go.Figure(go.Heatmap(z=sombra[i0:i1, j0m:j1m], x=lo, y=la, colorscale="Greys_r", showscale=False,
+                               zsmooth="best", hoverinfo="skip"))
+    fig.add_trace(go.Heatmap(z=Z[i0:i1, j0m:j1m], x=lo, y=la, colorscale=esc, zsmooth="best", opacity=0.8,
+                             zmid=0 if var == "Temperatura" else None,
+                             colorbar=dict(title=uni, thickness=12), customdata=dem[i0:i1, j0m:j1m],
+                             hovertemplate="%{z:.0f} " + uni + "<br>altura del terreno %{customdata:.0f} m<extra></extra>"))
+    fig.add_trace(go.Contour(z=dem[i0:i1, j0m:j1m], x=lo, y=la, showscale=False, hoverinfo="skip",
+                             contours=dict(start=5000, end=5000, coloring="none"),
+                             line=dict(color="#FFFFFF", width=1.5, dash="dot")))
+    fig.add_trace(go.Scatter(x=[p["lon"] for p in puntos], y=[p["lat"] for p in puntos], mode="lines+markers+text",
+                             text=[p["nombre"] if q in (0, len(puntos) - 1) else "" for q, p in enumerate(puntos)],
+                             textposition="middle right",
+                             textfont=dict(color="#0F172A", size=12), line=dict(color="#0F172A", width=3),
+                             marker=dict(size=10, color="white", line=dict(color="#0F172A", width=2)),
+                             hovertext=[f"{p['nombre']} ({p['alt']} m)<br>{p['t'][k]:.0f} °C · sensación "
+                                        f"{p['wc'][k]:.0f} °C · viento {p['v'][k]:.0f} km/h" for p in puntos],
+                             hovertemplate="%{hovertext}<extra></extra>"))
+    fig.update_layout(height=560, margin=dict(l=0, r=0, t=10, b=0), showlegend=False)
+    fig.update_yaxes(scaleanchor="x", scaleratio=1, range=[la.min(), la.max()], constrain="domain", title=None)
+    fig.update_xaxes(range=[lo.min(), lo.max()], constrain="domain", title=None)
+    st.plotly_chart(fig, width="stretch")
+    st.caption("Mapa a 3 km con relieve sombreado. La línea punteada blanca marca los 5 000 m del terreno.")
+
+with tab_info:
+    st.markdown(f"""
+**¿De dónde sale este pronóstico?** Tomamos el pronóstico global GFS (cuadros de ~27 km, que no distinguen un valle
+de una cumbre) y lo pasamos por **MISOR**, un ensamble de {len(modelo.redes)} redes neuronales entrenadas con
+simulaciones WRF a 3 km de la Cordillera Blanca. MISOR devuelve temperatura, humedad y viento cada 3 km, hora por
+hora. Es el mismo modelo con el que competimos en Kaggle (score {U.SCORE_KAGGLE}: reduce a la mitad el error frente
+al promedio histórico; en temperatura, de ~2 °C a ~1 °C).
+
+**¿Qué calculamos nosotros?**
+- La temperatura en cada campamento y en la cumbre, corrigiendo del cuadro de 3 km a la altitud real.
+- La sensación térmica con el viento (fórmula de Environment Canada).
+- La **isoterma de 0 °C** con el propio modelo: en la zona de la ruta comparamos temperatura y altura de cada
+  cuadro de 3 km y buscamos la altura donde la temperatura cruza 0 °C.
+- La **confianza**: si las redes del ensamble coinciden, la confianza es alta; si discrepan, o el día está lejos,
+  baja.
+- El **semáforo** de cada día, mirando solo la jornada de cumbre ({j0:02d}–{j1:02d} h) y el punto más exigente.
+
+**¿Qué viene de afuera?** Lluvia, nevada, nubes, tormentas, viento libre a ~5 600 m, UV y horas de sol vienen de
+Open-Meteo. Se muestran aparte y **no se mezclan** con el modelo.
+
+**Límites.** El viento es la variable menos precisa del modelo y en crestas suele ser más fuerte. Las coordenadas
+de los campamentos son aproximadas. MISOR es una herramienta de apoyo: no reemplaza el criterio de un guía
+certificado ni la observación en el terreno.
+""")
+    c = st.columns(3)
+    c[0].metric("Pronóstico", act_txt, help="Hora de Lima de la última descarga del GFS")
+    c[1].metric("Horas pronosticadas", f"{len(times)} h")
+    c[2].metric("Redes en el ensamble", len(modelo.redes))
+
+st.markdown(f'<div class="pie">MISOR Andes · Hackathon IA PUCP 2026 · Kaggle {U.SCORE_KAGGLE} · '
+            f'<a href="https://github.com/miguelcast27/misor" target="_blank">GitHub</a><br>'
+            f'Herramienta de apoyo: no reemplaza el criterio de un guía certificado.</div>', unsafe_allow_html=True)

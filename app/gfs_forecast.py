@@ -63,8 +63,10 @@ def _fetch_chunk(lats, lons, past_hours, forecast_hours, start_date=None, end_da
         if r.status_code == 200:
             js = r.json()
             return js if isinstance(js, list) else [js]
-        if r.status_code == 429:  # límite de la API: espera y reintenta
-            time.sleep(30 * (intento + 1))
+        if r.status_code == 429:  # límite de la API
+            if "daily" in r.text.lower() or "hourly" in r.text.lower() or intento >= 1:
+                raise RuntimeError("Open-Meteo: se alcanzó el límite de consultas; se usará la última descarga.")
+            time.sleep(10)          # límite por minuto: espera un poco y reintenta una vez
             continue
         r.raise_for_status()
     raise RuntimeError("Open-Meteo no respondió después de varios intentos (¿límite de la API?).")
