@@ -8,7 +8,7 @@ Convertimos el pronóstico global GFS (~27 km) en mapas de 3 km de humedad relat
 |---|---|
 | Score público en Kaggle | **0.48453** (v7) |
 | Modelo | Ensamble de 14 redes convolucionales (7 configuraciones × 2 semillas) + modelo lineal |
-| Producto | [App en Streamlit](https://misorapp.streamlit.app) con dos modos (🌾 Agricultura · 🏔️ Montaña) · [Landing page](https://misor-landing.vercel.app) |
+| Producto | [App en Streamlit](https://misorapp.streamlit.app) **MISOR Andes**, pronóstico de montaña para guías y andinistas · [Landing page](https://misor-landing.vercel.app) |
 | Reporte del producto | [REPORTE_PRODUCTO.md](REPORTE_PRODUCTO.md) |
 | Video pitch | [pegar link] |
 
@@ -27,7 +27,7 @@ pip install -r app/requirements.txt
 streamlit run app/app_misor.py
 ```
 
-**App unificada (`app/app_misor.py`)**: un selector en la barra lateral cambia entre el modo **🌾 Agricultura** (mapa por hora con GFS vs MISOR lado a lado, alerta de heladas, pronóstico por localidad o coordenadas) y el modo **🏔️ Montaña** (ventana de buen tiempo, perfil de ruta con sensación térmica por altitud y condiciones actuales con precipitación, nevada y nubosidad). Las funciones compartidas están en `app/utils.py`.
+**MISOR Andes (`app/app_misor.py`)**: pronóstico de montaña para guías y andinistas de la Cordillera Blanca. Eliges la ruta (Laguna 69, Vallunaraju, Pisco, Ishinca, Chopicalqui, Alpamayo, Huascarán Sur) y la app dice **qué día conviene subir** (semáforo por día que mira solo la jornada de cumbre y el punto más exigente), con el pronóstico **por altitud** de cada campamento y la cumbre, la **isoterma de 0 °C calculada con el propio modelo**, la **confianza** del pronóstico (acuerdo entre las redes del ensamble), una **ficha que se abre sin internet** y un resumen para **WhatsApp**. Lluvia, nevada, nubes, tormentas, viento a ~5 600 m, UV y horas de sol vienen de Open-Meteo y se muestran aparte, sin mezclarse con el modelo. La lógica está en `app/andes.py` y las funciones compartidas en `app/utils.py`.
 
 **Landing page (`app/landing/index.html`)**: HTML/CSS estático, desplegada en [misor-landing.vercel.app](https://misor-landing.vercel.app); también se abre directo en el navegador. El botón "Ir a la App" apunta a [misorapp.streamlit.app](https://misorapp.streamlit.app) (variable `APP_URL` al final del HTML); para probar con la app local, abre `index.html?app=http://localhost:8501`. Las imágenes de demo salen del modelo real: `python app/landing/generar_assets.py`.
 
@@ -117,7 +117,8 @@ Las semillas están fijas (0 y 1). Entre GPU y CPU puede haber diferencias numé
 │   └── starter_notebook.ipynb      ← starter oficial
 ├── models/                      ← pesos y receta del modelo final (los usa la app)
 └── app/
-    ├── app_misor.py             ← producto: app unificada (Agricultura + Montaña)
+    ├── app_misor.py             ← producto: MISOR Andes (guías y andinistas)
+    ├── andes.py                 ← rutas, semáforo por día, isoterma 0 °C, confianza, ficha y WhatsApp
     ├── utils.py                 ← funciones compartidas de la app
     ├── landing/                 ← landing page estática (index.html, styles.css, assets/)
     ├── app_streamlit.py, app_montana.py  ← prototipos originales (referencia)
