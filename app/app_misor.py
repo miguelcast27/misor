@@ -30,6 +30,9 @@ from gfs_forecast import get_gfs_forecast  # noqa: E402
 from modelo_misor import ModeloMISOR  # noqa: E402
 import utils as U  # noqa: E402
 import andes as A  # noqa: E402
+import importlib  # noqa: E402
+
+A = importlib.reload(A)  # Streamlit Cloud no recarga andes.py al actualizar el repo; así siempre usa la versión nueva
 
 HORAS_PRONOSTICO = int(os.environ.get("MISOR_FORECAST_HOURS", "120"))
 LIMA = timezone(timedelta(hours=-5))
