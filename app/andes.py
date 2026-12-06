@@ -44,7 +44,7 @@ RUTAS = {
         puntos=[("Campo base", -9.065, -77.620, 4300), ("Campo morrena", -9.070, -77.605, 4850),
                 ("Campo 1", -9.075, -77.595, 5400), ("Cumbre", -9.083, -77.583, 6354)]),
     "Alpamayo": dict(
-        tipo="Alpinismo", dificultad="AD/D", dias="5–6 días", jornada=(0, 11), salida="00:00",
+        tipo="Alpinismo", dificultad="AD/D", dias="5–6 días", jornada=(0, 12), salida="00:00",
         nota="Ruta francesa (cara suroeste) desde Cashapampa por Santa Cruz.",
         puntos=[("Campo base", -8.866, -77.680, 4300), ("Campo morrena", -8.870, -77.668, 4900),
                 ("Campo collado", -8.873, -77.656, 5450), ("Cumbre", -8.875, -77.654, 5947)]),
@@ -55,12 +55,31 @@ RUTAS = {
                 ("Garganta (Campo 2)", -9.118, -77.612, 5850), ("Cumbre", -9.1217, -77.6042, 6768)]),
 }
 
-# Umbrales por defecto (se pueden cambiar en Ajustes). En alpinismo el frío fuerte en cumbre es lo normal:
-# lo que más decide es el viento y la precipitación.
+# Umbrales por defecto (se pueden cambiar en Ajustes), calibrados con las entrevistas a guías de la AGMP:
+#  · el frío casi no decide: se sube con equipo para −20 a −30 °C, así que solo alerta el frío extremo;
+#  · lo que manda es la nevada o la lluvia en la parte alta ("de 4 500 m para arriba ya son nevadas");
+#  · el viento tolerable baja con la altitud (15–20 km/h se sube en el Vallunaraju; en el Huascarán,
+#    sobre 6 000 m, esa ventisca lleva la sensación a −30 °C).
+#  Calibración con 4 guías (Wilder, Alberto Hung, Antonio Simangas, Rodolfo):
+#  · viento: se sigue hasta 25 km/h y se para en 30 (Rodolfo y Wilder coinciden);
+#  · frío con viento: Rodolfo no sale con −20 a −25 °C; Wilder y Antonio manejan −25 a −30 °C con buen equipo;
+#  · nevada: 3–5 cm ya complica y la intensa hace abortar de una; la ligera y pasajera, se sigue (Wilder, Alberto).
 UMBRALES = {
-    "Alpinismo": dict(wc_malo=-26.0, wc_reg=-18.0, v_malo=50.0, v_reg=30.0, pp_malo=3.0, pp_reg=0.5),
-    "Trekking": dict(wc_malo=-12.0, wc_reg=-6.0, v_malo=50.0, v_reg=30.0, pp_malo=5.0, pp_reg=1.0),
+    "Alpinismo": dict(wc_malo=-30.0, wc_reg=-22.0, v_malo=30.0, v_reg=25.0, pp_malo=5.0, pp_reg=1.0,
+                      nieve_malo=3.0, nieve_reg=1.0, nieve_h_malo=1.0, nieve_h_reg=0.3),
+    "Trekking": dict(wc_malo=-15.0, wc_reg=-8.0, v_malo=50.0, v_reg=30.0, pp_malo=8.0, pp_reg=2.0,
+                     nieve_malo=4.0, nieve_reg=1.5, nieve_h_malo=1.5, nieve_h_reg=0.5),
 }
+
+
+def umbrales_ruta(ruta):
+    """Umbrales por defecto de una ruta: el viento tolerado baja cuanto más alta es la cumbre."""
+    info = RUTAS[ruta]
+    um = dict(UMBRALES[info["tipo"]])
+    if info["tipo"] == "Alpinismo":
+        cima = info["puntos"][-1][3]
+        um["v_reg"], um["v_malo"] = (20.0, 30.0) if cima >= 6000 else (25.0, 30.0)
+    return um
 ORDEN = {"Bueno": 0, "Regular": 1, "Malo": 2}
 EMOJI = {"Bueno": "🟢", "Regular": "🟡", "Malo": "🔴"}
 FRASE = {"Bueno": "Buen día para subir", "Regular": "Se puede, con cuidado", "Malo": "Mejor no subir"}
@@ -166,7 +185,22 @@ def evaluar_dias(horas, puntos, iso0, ex=None, um=None, jornada=(1, 11)):
         elif vmax > um["v_reg"]:
             sube("Regular", f"viento moderado ({vmax:.0f} km/h)")
 
-        fila = dict(fecha=fecha, estado=estado, wc_min=wc, v_max=vmax,
+        # Noche templada (entrevista a Antonio Simangas): si la noche previa al ataque no enfría el campo alto,
+        # la nieve no se congela bien y se debilitan los puentes sobre grietas y las pendientes nevadas.
+        noche_templada = None
+        if len(puntos) >= 3:
+            campo = puntos[-2]
+            ini = pd.Timestamp(fecha) - pd.Timedelta(hours=4)          # 20:00 del día anterior
+            mn = (horas >= ini) & (horas < pd.Timestamp(fecha) + pd.Timedelta(hours=max(jornada[0], 1)))
+            if mn.sum() >= 4:
+                t_noche = float(campo["t"][mn].min())
+                z0_noche = float(np.nanmedian(iso0[mn]))
+                if t_noche > 0 or z0_noche > campo["alt"] + 150:
+                    noche_templada = dict(campo=campo["nombre"], t=t_noche, iso0=z0_noche)
+                    sube("Regular", f"noche templada en {campo['nombre']} (mín. {t_noche:.0f} °C): la nieve pudo "
+                                    "no congelar; ojo con puentes de nieve y pendientes")
+
+        fila = dict(fecha=fecha, estado=estado, wc_min=wc, v_max=vmax, noche_templada=noche_templada,
                     t_min_cumbre=float(alto["t"][m].min()), t_max_cumbre=float(alto["t"][m_dia].max()),
                     dir_cumbre=pd.Series(alto["dir"][m]).mode().iat[0], iso0=float(np.nanmedian(iso0[m])),
                     sd_t=None if alto["sd_t"] is None else float(np.mean(alto["sd_t"][m])))
@@ -177,10 +211,34 @@ def evaluar_dias(horas, puntos, iso0, ex=None, um=None, jornada=(1, 11)):
             tarde = ex.iloc[np.where(m_dia & (horas.hour >= 12) & (horas.hour <= 19))[0]]
             tormenta = bool((ed["codigo"].fillna(0) >= 95).any())
             v500 = float(e["v500"].max()) if e["v500"].notna().any() else np.nan
+            # Nevada en la parte alta: lo que más decide según los guías, por total y por intensidad
+            nv = e["nieve"].fillna(0).to_numpy()
+            nieve_h = float(nv.max()) if len(nv) else 0.0
+            pasajera = bool(nieve > 0 and nv[-max(len(nv) // 3, 1):].sum() < 0.1)
+            if alto["alt"] >= 4500:
+                if nieve_h >= um.get("nieve_h_malo", 1.0) or nieve >= um.get("nieve_malo", 3.0):
+                    sube("Malo", f"nevada intensa en la parte alta ({nieve:.1f} cm; hasta {nieve_h:.1f} cm/h)")
+                elif nieve_h >= um.get("nieve_h_reg", 0.3) or nieve >= um.get("nieve_reg", 1.0):
+                    sube("Regular", f"nevada ligera en la parte alta ({nieve:.1f} cm)"
+                                    + ("; parece pasajera" if pasajera else ""))
             if pp >= um["pp_malo"]:
                 sube("Malo", f"precipitación ({pp:.1f} mm en la jornada)")
             elif pp >= um["pp_reg"]:
                 sube("Regular", f"algo de precipitación ({pp:.1f} mm)")
+            # Ventisca (entrevista a Wilder): nieve + viento llenan las canaletas, tapan la huella y la ruta no se ve
+            nv_h = e["nieve"].fillna(0).to_numpy()
+            v_h = alto["v"][m]
+            ventisca = bool(np.any((nv_h >= 0.3) & (v_h >= 20)))
+            if np.any((nv_h >= 1.0) & (v_h >= 30)):
+                sube("Malo", "ventisca: la nieve con viento tapa la huella y llena las canaletas")
+            elif ventisca:
+                sube("Regular", "posible ventisca: la ruta puede no verse")
+            # Baja visibilidad (Wilder, Antonio): nubes cerradas con nieve o lluvia en la jornada
+            nb = e["nubes"].fillna(0).to_numpy()
+            pr = (e["nieve"].fillna(0) + e["lluvia"].fillna(0)).to_numpy()
+            baja_vis = bool(((nb >= 85) & (pr >= 0.2)).sum() >= 2)
+            if baja_vis:
+                sube("Regular", "baja visibilidad: nubes cerradas con precipitación, la ruta puede no distinguirse")
             if tormenta:
                 sube("Malo", "posible tormenta eléctrica")
             if alto["alt"] >= 5000 and np.isfinite(v500):
@@ -188,10 +246,14 @@ def evaluar_dias(horas, puntos, iso0, ex=None, um=None, jornada=(1, 11)):
                     sube("Malo", f"viento muy fuerte en altura ({v500:.0f} km/h a ~5 600 m)")
                 elif v500 > um["v_malo"]:
                     sube("Regular", f"viento fuerte en altura ({v500:.0f} km/h a ~5 600 m)")
-            fila.update(pp=pp, nieve=nieve, nubes=float(e["nubes"].mean()), v500=v500, tormenta=tormenta,
+            fila.update(pp=pp, nieve=nieve, nubes=float(e["nubes"].mean()), v500=v500, tormenta=tormenta, ventisca=ventisca,
+                        baja_vis=baja_vis, nieve_h=nieve_h,
                         pp_tarde=float(tarde["lluvia"].fillna(0).sum()),
                         prob=float(ed["prob"].max()) if ed["prob"].notna().any() else np.nan,
                         uv=float(ed["uv"].max()) if ed["uv"].notna().any() else np.nan)
+        fila["ventana"] = ventana_buen_tiempo(horas[m], alto["v"][m], None if ex is None else ex.iloc[idx], um)
+        rng = rango_temp(alto, m)
+        fila["t_rango"] = rng
         fila["estado"], fila["motivos"] = estado, motivos
         fila["icono"] = icono(fila)
         filas.append(fila)
@@ -204,6 +266,8 @@ def evaluar_dias(horas, puntos, iso0, ex=None, um=None, jornada=(1, 11)):
 def icono(f):
     if f.get("tormenta"):
         return "⛈️"
+    if f.get("ventisca"):
+        return "🌬️❄️"
     if f.get("nieve", 0) >= 1:
         return "🌨️"
     if f.get("pp", 0) >= 1:
@@ -218,6 +282,87 @@ def confianza(sd_t, dia):
     """Confianza del pronóstico: crece el desacuerdo entre las redes del ensamble y los días de anticipación."""
     s = (0.0 if sd_t is None else sd_t) + 0.35 * dia
     return "Alta" if s < 0.9 else "Media" if s < 1.8 else "Baja"
+
+
+def malas_horas(v, e, um):
+    """Por hora: None si está bien, o el motivo (nieve, lluvia, nubes cerradas, viento) si no."""
+    out = []
+    for k in range(len(v)):
+        r = None
+        if e is not None and k < len(e):
+            fila = e.iloc[k]
+            if (fila["nieve"] or 0) >= 0.3:
+                r = "nieve"
+            elif (fila["lluvia"] or 0) >= 0.5:
+                r = "lluvia"
+            elif (fila["nubes"] or 0) >= 85:
+                r = "nubes cerradas"
+        if r is None and v[k] >= um["v_reg"]:
+            r = "viento"
+        out.append(r)
+    return out
+
+
+def ventana_buen_tiempo(hrs, v, e, um):
+    """Ventana de buen tiempo dentro de la jornada (entrevista a Wilder: "tenemos chance hasta las 10, 11 de la
+    mañana con buen clima"). Devuelve dict(inicio, fin, despues) con horas 'HH:00', o None si no hay ninguna."""
+    malas = malas_horas(np.asarray(v), e, um)
+    mejor, ini = (0, None, None), None
+    for k, r in enumerate(malas + ["fin"]):
+        if r is None and ini is None:
+            ini = k
+        elif r is not None and ini is not None:
+            if k - ini > mejor[0]:
+                mejor = (k - ini, ini, k)
+            ini = None
+    largo, a, b = mejor
+    if not largo:
+        return None
+    hrs = list(hrs)
+    fin_txt = f"{(hrs[b - 1].hour + 1) % 24:02d}:00"
+    return dict(inicio=f"{hrs[a].hour:02d}:00", fin=fin_txt, completa=(a == 0 and b == len(malas)),
+                despues=malas[b] if b < len(malas) else None, antes=malas[a - 1] if a > 0 else None)
+
+
+def rango_temp(p, m, margen=2.0):
+    """Rango honesto de temperatura (entrevista a Alberto Hung: "manejarlo por rangos"): mínima y máxima del modelo
+    en las horas, más la discrepancia del ensamble y un margen por el microclima que no se ve a 3 km."""
+    t = p["t"][m]
+    if not len(t):
+        return None
+    sd = 0.0 if p["sd_t"] is None else float(np.mean(p["sd_t"][m]))
+    return float(np.floor(t.min() - sd - margen)), float(np.ceil(t.max() + sd + margen))
+
+
+def txt_ventana(w):
+    if w is None:
+        return "sin ventana de buen tiempo en la jornada"
+    if w["completa"]:
+        return f"buen tiempo toda la jornada ({w['inicio']}–{w['fin']})"
+    t = f"buen tiempo de {w['inicio']} a {w['fin']}"
+    if w["despues"]:
+        t += f"; después {w['despues']}"
+    if w["antes"]:
+        t = f"{w['antes']} al inicio; " + t
+    return t
+
+
+def cielo_tramo(e):
+    """Estado del cielo en un tramo de horas (Open-Meteo en la cumbre): ícono y texto corto."""
+    if e is None or not len(e) or e["nubes"].isna().all():
+        return None
+    nieve, lluvia, nubes = float(e["nieve"].fillna(0).sum()), float(e["lluvia"].fillna(0).sum()), float(e["nubes"].mean())
+    if (e["codigo"].fillna(0) >= 95).any():
+        return "⛈️", "tormenta"
+    if nieve >= 0.5:
+        return "🌨️", f"nieve {nieve:.1f} cm"
+    if lluvia >= 0.5:
+        return "🌧️", f"lluvia {lluvia:.1f} mm"
+    if nubes < 25:
+        return "✨", "despejado"
+    if nubes < 60:
+        return "⛅", "parcial"
+    return "☁️", "nublado"
 
 
 def mejor_dia(dias):
@@ -244,9 +389,20 @@ def texto_whatsapp(ruta, dias, fecha_txt):
         extra = f" · 💧{f['pp']:.0f} mm" if "pp" in f and pd.notna(f.get("pp")) else ""
         lin.append(f"{EMOJI[f['estado']]} {U.DIAS[f['fecha'].weekday()]} {f['fecha'].strftime('%d/%m')}: "
                    f"cumbre {round(f['t_min_cumbre']):d}°C (sensación {round(f['wc_min']):d}°C), "
-                   f"viento {nivel_viento_txt(f['v_max'])}{extra}")
+                   f"viento {nivel_viento_txt(f['v_max'])}{extra} · {txt_ventana(f.get('ventana'))}")
     lin.append("Pronóstico a 3 km · misorapp.streamlit.app")
     return "\n".join(lin)
+
+
+def texto_inreach(ruta, f):
+    """Resumen de un día en ≤160 caracteres para mandarlo por inReach (entrevista a Wilder: el pronóstico llega a la
+    montaña por mensajes satelitales desde la oficina de Huaraz)."""
+    w = f.get("ventana")
+    ven = f"ok {w['inicio'][:2]}-{w['fin'][:2]}h" if w else "sin ventana"
+    nv = f" nieve{f['nieve']:.0f}cm" if pd.notna(f.get("nieve", np.nan)) and f.get("nieve", 0) >= 0.5 else ""
+    t = (f"{ruta[:14]} {f['fecha'].strftime('%d/%m')}: {f['estado'].upper()} {ven} cima{round(f['t_min_cumbre']):d}C "
+         f"sens{round(f['wc_min']):d}C v{round(f['v_max']):d}kmh{nv} 0C@{round(f['iso0'], -2):.0f}m")
+    return t[:160]
 
 
 def link_whatsapp(texto):
@@ -264,7 +420,8 @@ def ficha_html(ruta, info, dias, tabla_alt, generado):
             f"<div class='c' style='border-top:6px solid {color}'><b>{U.DIAS_L[f['fecha'].weekday()].capitalize()} "
             f"{f['fecha'].strftime('%d/%m')}</b><div class='i'>{f['icono']}</div>"
             f"<div class='e' style='color:{color}'>{FRASE[f['estado']]}</div>"
-            f"<div>🌡️ Cumbre {f['t_min_cumbre']:.0f}° / sensación {f['wc_min']:.0f}°</div>"
+            f"<div>⏱️ {escape(txt_ventana(f.get('ventana')).capitalize())}</div>"
+            f"<div>🌡️ Cumbre {f['t_rango'][0]:.0f} a {f['t_rango'][1]:.0f}° / sens. mín. {f['wc_min']:.0f}°</div>"
             f"<div>💨 Viento {nivel_viento_txt(f['v_max'])} ({f['dir_cumbre']})</div>{lluvia}"
             f"<div>🧊 0 °C a {f['iso0']:.0f} m</div><div class='m'>{escape(frase_dia(f))}</div></div>")
     filas = "".join("<tr>" + "".join(f"<td>{escape(str(v))}</td>" for v in r) + "</tr>"
