@@ -200,7 +200,22 @@ def evaluar_dias(horas, puntos, iso0, ex=None, um=None, jornada=(1, 11)):
                     sube("Regular", f"noche templada en {campo['nombre']} (mín. {t_noche:.0f} °C): la nieve pudo "
                                     "no congelar; ojo con puentes de nieve y pendientes")
 
+        # Noche húmeda en los campamentos (humedad del propio modelo MISOR): con el aire casi saturado se forma
+        # neblina o escarcha y el equipo amanece mojado; no cambia el semáforo, solo avisa.
+        humedad_campo = None
+        mh = (horas >= pd.Timestamp(fecha) - pd.Timedelta(hours=4)) & \
+             (horas < pd.Timestamp(fecha) + pd.Timedelta(hours=max(jornada[0], 1)))
+        if mh.sum() >= 3:
+            for campo in puntos[:-1]:
+                horas_hum = int((campo["hr"][mh] >= 90).sum())
+                if horas_hum >= 3 and (humedad_campo is None or horas_hum > humedad_campo["horas"]):
+                    humedad_campo = dict(campo=campo["nombre"], horas=horas_hum, hr=float(campo["hr"][mh].max()))
+            if humedad_campo:
+                motivos.append(f"noche húmeda en {humedad_campo['campo']} (humedad {humedad_campo['hr']:.0f} %): "
+                               "posible neblina o escarcha, protege el equipo del agua")
+
         fila = dict(fecha=fecha, estado=estado, wc_min=wc, v_max=vmax, noche_templada=noche_templada,
+                    humedad_campo=humedad_campo,
                     t_min_cumbre=float(alto["t"][m].min()), t_max_cumbre=float(alto["t"][m_dia].max()),
                     dir_cumbre=pd.Series(alto["dir"][m]).mode().iat[0], iso0=float(np.nanmedian(iso0[m])),
                     sd_t=None if alto["sd_t"] is None else float(np.mean(alto["sd_t"][m])))
@@ -370,6 +385,28 @@ def mejor_dia(dias):
         return None
     cand = dias.assign(o=dias.estado.map(ORDEN), p=dias.get("pp", pd.Series(0, index=dias.index)).fillna(0))
     return cand.sort_values(["o", "p", "v_max", "wc_min"], ascending=[True, True, True, False]).index[0]
+
+
+NIVEL_DIF = {"Fácil": 0, "F/PD": 1, "PD": 2, "PD+": 3, "PD+/AD": 4, "AD/D": 5}
+
+
+def plan_b(ruta, fecha, otras):
+    """Plan B (entrevistas: "el pronóstico es por sector, no por montaña"): si la ruta elegida no se ve bien ese día,
+    otras rutas del mismo tipo que ese mismo día se ven mejor. `otras` = {ruta: DataFrame de evaluar_dias}.
+    Devuelve una lista de dicts ordenada de mejor a peor (vacía si no hay nada mejor)."""
+    tipo = RUTAS[ruta]["tipo"]
+    out = []
+    for r, d in otras.items():
+        if r == ruta or RUTAS[r]["tipo"] != tipo or d is None or not len(d):
+            continue
+        f = d[d.fecha == fecha]
+        if not len(f):
+            continue
+        f = f.iloc[0]
+        mas_dificil = NIVEL_DIF.get(RUTAS[r]["dificultad"], 0) > NIVEL_DIF.get(RUTAS[ruta]["dificultad"], 0)
+        out.append(dict(ruta=r, estado=f["estado"], ventana=f["ventana"], pp=f.get("pp", np.nan),
+                        dificultad=RUTAS[r]["dificultad"], cima=RUTAS[r]["puntos"][-1][3], mas_dificil=mas_dificil))
+    return sorted(out, key=lambda x: (ORDEN[x["estado"]], x["mas_dificil"], 0 if pd.isna(x["pp"]) else x["pp"]))
 
 
 def frase_dia(f):

@@ -229,6 +229,42 @@ st.markdown(f"""<div class="hero" style="background:linear-gradient(135deg,{colo
 · 0 °C a {mil(mejor['iso0'])} m · confianza {mejor['confianza'].lower()}<br>{A.frase_dia(mejor)}</div></div>""",
             unsafe_allow_html=True)
 
+
+# ------------------------------------------------------------------ Plan B: otra ruta que ese día se vea mejor
+@st.cache_data(ttl=3600, show_spinner="Buscando un plan B en otras rutas…")
+def evaluar_otras(_C, _D, times, demo, j0, j1, clave):
+    otras = {}
+    for r, inf in A.RUTAS.items():
+        if inf["tipo"] != info["tipo"] or r == ruta:
+            continue
+        try:
+            pts = A.pronostico_ruta(r, _C, _D, lat, lon, dem)
+            ex_r = None
+            if not demo:
+                try:
+                    ex_r, _ = extras(pts[-1]["lat"], pts[-1]["lon"], tuple(times))
+                except Exception:  # noqa: BLE001
+                    ex_r = None
+            otras[r] = A.evaluar_dias(horas, pts, A.isoterma_cero(_C["T"], dem, lat, lon, inf["puntos"]), ex_r,
+                                      A.umbrales_ruta(r), inf["jornada"])
+        except Exception:  # noqa: BLE001
+            continue
+    return otras
+
+
+if mejor["estado"] != "Bueno":
+    otras = evaluar_otras(C, D, tuple(times), demo, j0, j1, (ruta, actualizado))
+    alternativas = [a for a in A.plan_b(ruta, mejor["fecha"], otras) if A.ORDEN[a["estado"]] < A.ORDEN[mejor["estado"]]]
+    if alternativas:
+        a = alternativas[0]
+        st.success(f"🔁 **Plan B para el {fecha_larga(mejor['fecha'])}:** ese día el **{a['ruta']}** "
+                   f"({a['dificultad']}{', más difícil' if a['mas_dificil'] else ''}, {mil(a['cima'])} m) se ve mejor: {A.EMOJI[a['estado']]} "
+                   f"{A.FRASE[a['estado']].lower()}, {A.txt_ventana(a['ventana'])}."
+                   + (f" También: {', '.join(x['ruta'] for x in alternativas[1:3])}." if len(alternativas) > 1 else ""))
+    elif otras:
+        st.caption(f"🔁 Plan B: el {fecha_larga(mejor['fecha'])} ninguna otra ruta de {info['tipo'].lower()} se ve mejor; "
+                   "el mal tiempo es de toda la cordillera.")
+
 tarjetas = []
 for k, f in dias.iterrows():
     col = U.COLOR_ESTADO[f["estado"]]
@@ -242,6 +278,8 @@ for k, f in dias.iterrows():
         extra += "<div class='c'>🌬️❄️ posible ventisca: la ruta puede no verse</div>"
     if f.get("baja_vis"):
         extra += "<div class='c'>🌫️ baja visibilidad: la ruta puede no distinguirse</div>"
+    if isinstance(f.get("humedad_campo"), dict):
+        extra += f"<div class='c'>💧 noche húmeda en {f['humedad_campo']['campo']}: neblina o escarcha</div>"
     if isinstance(f.get("noche_templada"), dict):
         extra += f"<div class='c'>🌡️ noche templada en {f['noche_templada']['campo']}: nieve blanda</div>"
     tarjetas.append(
@@ -506,7 +544,9 @@ al promedio histórico; en temperatura, de ~2 °C a ~1 °C).
 el frío casi no decide (se sube con equipo para −20 a −30 °C), lo que manda es la **nevada en la parte alta**; el
 viento tolerable **baja con la altitud** de la cumbre; el cielo se muestra **por tramos de la noche** para calcular la
 hora de salida; avisamos de **ventisca** (nieve con viento que tapa la huella) y de **noche templada** (la nieve no
-congela y se debilitan los puentes sobre grietas); y mostramos la hora de **sol directo en la cumbre**. Con 4 guías
+congela y se debilitan los puentes sobre grietas); mostramos la hora de **sol directo en la cumbre**; avisamos de **noche húmeda** en los campamentos (con la humedad del
+propio modelo); y si tu ruta no se ve bien, proponemos un **plan B** en otra montaña de la cordillera ese mismo día,
+porque el mal tiempo suele ser por sector y no por montaña. Con 4 guías
 calibramos los límites: viento "con cuidado" desde 25 km/h y "no subir" desde 30; nevada intensa (más de 1 cm por
 hora o 3 cm en la jornada) = no subir. Mostramos la **ventana de buen tiempo** con hora exacta, las temperaturas como
 **rangos** (no como un número exacto) y un **mensaje corto para inReach**.
