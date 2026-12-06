@@ -201,6 +201,13 @@ if aviso:
     st.info(f"ℹ️ {aviso[0].upper() + aviso[1:]}." + ("" if demo else f" Pronóstico del {act_txt}."))
 elif demo:
     st.caption("🧪 Modo demostración: datos de julio 2024 de la competencia.")
+# El modelo se entrenó con data de febrero a junio de 2024 (y se evaluó en julio y agosto). De septiembre a enero el
+# pronóstico cae en meses que el modelo no vio: lo decimos con claridad (el paper base pide evaluar otras estaciones).
+MESES_VISTOS = range(2, 9)
+if not demo and pd.Timestamp(horas[0]).month not in MESES_VISTOS:
+    st.warning("🌧️ **Fuera de temporada:** el modelo MISOR se entrenó con datos de febrero a junio y se evaluó en julio y agosto. En estos meses "
+               "de lluvias el pronóstico es menos confiable: úsalo como referencia y contrástalo con la observación. "
+               "Los meses que mejor conoce coinciden con la temporada de escalada (mayo a agosto).")
 
 
 # ------------------------------------------------------------------ 1. ¿Qué día conviene subir?
@@ -557,7 +564,9 @@ hora o 3 cm en la jornada) = no subir. Mostramos la **ventana de buen tiempo** c
 **¿Qué viene de afuera?** Lluvia, nevada, nubes, tormentas, viento libre a ~5 600 m, UV y horas de sol vienen de
 Open-Meteo. Se muestran aparte y **no se mezclan** con el modelo.
 
-**Límites.** El viento es la variable menos precisa del modelo y en crestas suele ser más fuerte. Las coordenadas
+**Límites.** El modelo se entrenó con datos de febrero a junio de 2024 y se evaluó en julio y agosto: de septiembre
+a enero pronostica meses que no vio, así que su confianza es menor. El viento es la variable menos precisa del modelo
+(como también reporta el paper base de IA-PUCP para la zona de montaña) y en crestas suele ser más fuerte. Las coordenadas
 de los campamentos son aproximadas. MISOR es una herramienta de apoyo: no reemplaza el criterio de un guía
 certificado ni la observación en el terreno.
 """)
