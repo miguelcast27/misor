@@ -1,6 +1,14 @@
 [theme]
+# Tema claro fijo: con sol directo en la montaña, texto oscuro sobre fondo claro se lee mejor.
 base = "light"
-primaryColor = "#38BDF8"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F8FAFC"
-textColor = "#1E293B"
+primaryColor = "#0B6A8F"
+backgroundColor = "#F4F6F7"
+secondaryBackgroundColor = "#ECEFF1"
+textColor = "#17222C"
+borderColor = "#DDE2E7"
+baseRadius = "6px"
+font = "Barlow:https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap"
+
+[client]
+# Solo el menú del visitante: sin botones de desarrollo en inglés (Deploy)
+toolbarMode = "viewer"

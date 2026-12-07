@@ -17,6 +17,7 @@ Variables de entorno: MISOR_DEMO (1 = modo demo), MISOR_CACHE_HOURS (1), MISOR_F
 import os
 import sys
 from datetime import datetime, timedelta, timezone
+from html import escape
 
 import numpy as np
 import pandas as pd
@@ -30,57 +31,34 @@ from gfs_forecast import get_gfs_forecast  # noqa: E402
 from modelo_misor import ModeloMISOR  # noqa: E402
 import utils as U  # noqa: E402
 import andes as A  # noqa: E402
+import ui as UI  # noqa: E402
 import importlib  # noqa: E402
 
 A = importlib.reload(A)  # Streamlit Cloud no recarga andes.py al actualizar el repo; así siempre usa la versión nueva
+UI = importlib.reload(UI)
 
 HORAS_PRONOSTICO = int(os.environ.get("MISOR_FORECAST_HOURS", "120"))
 LIMA = timezone(timedelta(hours=-5))
 
 # Gráficos fijos: en celular, arrastrar mueve la página y no hace zoom. Los tooltips siguen funcionando.
 pio.templates["misor_fijo"] = go.layout.Template(layout=dict(
-    dragmode=False, xaxis=dict(fixedrange=True), yaxis=dict(fixedrange=True),
-    font=dict(family="Inter, system-ui, sans-serif"), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#FFFFFF"))
+    dragmode=False,
+    xaxis=dict(fixedrange=True, gridcolor="#E9EDF0", linecolor=UI.REGLA, tickfont=dict(color=UI.GRAFITO)),
+    yaxis=dict(fixedrange=True, gridcolor="#E9EDF0", zerolinecolor=UI.REGLA, tickfont=dict(color=UI.GRAFITO)),
+    font=dict(family=UI.FUENTE_UI, color=UI.TINTA, size=13),
+    title=dict(font=dict(family=UI.FUENTE_UI, size=16, color=UI.TINTA), x=0, xanchor="left"),
+    legend=dict(font=dict(size=12, color=UI.GRAFITO)),
+    hoverlabel=dict(font=dict(family=UI.FUENTE_NUM, size=13), bgcolor="#FFFFFF", bordercolor=UI.REGLA),
+    colorway=[UI.ACENTO, UI.NIEBLA, UI.GRAFITO, UI.OCRE],
+    paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#FFFFFF"))
 pio.templates.default = "plotly_white+misor_fijo"
 HORA_EJE = dict(tickformat="%H:%M", hoverformat="%H:%M")
 
 st.set_page_config(page_title="MISOR Andes · Pronóstico de montaña", page_icon="🏔️", layout="wide",
                    initial_sidebar_state="collapsed")
 
-P_ = U.COLORES["primario"]
-st.markdown(f"""
-<style>
-  .block-container {{ padding-top: 3.2rem; max-width: 1150px; }}
-  h1, h2, h3 {{ font-family: Inter, system-ui, sans-serif; color: {P_}; letter-spacing: -0.01em; }}
-  .logo {{ display:flex; align-items:center; gap:.6rem; }}
-  .logo b {{ font: 800 1.45rem Inter, system-ui, sans-serif; color:{P_}; letter-spacing:.03em; }}
-  .logo span {{ color:#64748B; font-size:.92rem; }}
-  .hero {{ border-radius:16px; padding:18px 20px; color:#fff; margin:.4rem 0 1rem; box-shadow:0 4px 14px #0002; }}
-  .hero .k {{ font-size:.85rem; opacity:.9; text-transform:uppercase; letter-spacing:.06em; }}
-  .hero .t {{ font: 800 1.6rem Inter, system-ui, sans-serif; margin:.15rem 0 .35rem; }}
-  .hero .d {{ font-size:1rem; line-height:1.55; }}
-  .dias {{ display:flex; gap:10px; overflow-x:auto; padding:4px 2px 10px; scroll-snap-type:x mandatory; }}
-  .dia {{ flex:0 0 190px; scroll-snap-align:start; background:#fff; border-radius:14px; padding:12px 13px;
-          box-shadow:0 1px 4px #0001, 0 0 0 1px #E2E8F0; font-size:.9rem; line-height:1.5; }}
-  .dia.top {{ box-shadow:0 0 0 2.5px {P_}; }}
-  .dia .f {{ font-weight:700; color:{P_}; }} .dia .ic {{ font-size:1.9rem; line-height:1.2; }}
-  .dia .e {{ font-weight:700; margin-bottom:2px; }} .dia .c {{ color:#64748B; font-size:.78rem; }}
-  .chip {{ display:inline-block; padding:.12rem .6rem; border-radius:999px; font-size:.78rem; background:#E0F2FE;
-           color:{P_}; margin:0 .3rem .3rem 0; }}
-  .tabla-alt {{ overflow-x:auto; }}
-  .tabla-alt table {{ border-collapse:separate; border-spacing:3px; width:100%; font-size:.88rem; }}
-  .tabla-alt th {{ color:#475569; font-weight:600; padding:4px 6px; text-align:center; }}
-  .tabla-alt td {{ border-radius:8px; padding:7px 6px; text-align:center; line-height:1.3; }}
-  .tabla-alt td.n {{ text-align:left; background:#F1F5F9; color:{P_}; font-weight:600; white-space:normal; min-width:92px; }}
-  .pie {{ text-align:center; color:#64748B; font-size:.82rem; margin-top:1.5rem; padding-top:.8rem;
-          border-top:1px solid #E2E8F0; }}
-  @media (max-width: 640px) {{ .hero .t {{ font-size:1.3rem; }} .dia {{ flex-basis:165px; }} }}
-</style>""", unsafe_allow_html=True)
-
-LOGO = """<svg width="38" height="38" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-<rect width="64" height="64" rx="14" fill="#1E3A5F"/><path d="M8 50 L24 24 L32 36 L40 20 L56 50 Z" fill="#F8FAFC"/>
-<path d="M36 26.5 L40 20 L44 26.5 L41.5 25 L40 27 L38.5 25 Z" fill="#38BDF8"/>
-<circle cx="47" cy="15" r="5" fill="#38BDF8"/></svg>"""
+P_ = UI.ACENTO
+st.markdown(UI.CSS, unsafe_allow_html=True)
 
 
 # ------------------------------------------------------------------ datos y modelo (cacheados)
@@ -120,16 +98,16 @@ def extras(lat, lon, times):
 
 
 # ------------------------------------------------------------------ encabezado y elección de ruta
-st.markdown(f'<div class="logo">{LOGO}<div><b>MISOR Andes</b><br>'
-            f'<span>Pronóstico de montaña a 3 km · Cordillera Blanca</span></div></div>', unsafe_allow_html=True)
+st.markdown(f'<div class="marca">{UI.MARCA}<div><b>MISOR Andes</b>'
+            f'<span>Pronóstico de montaña a 3 km</span></div></div>', unsafe_allow_html=True)
 
 c_ruta, c_ajustes = st.columns([3, 1], vertical_alignment="bottom")
 ruta = c_ruta.selectbox("¿A dónde vas?", list(A.RUTAS), index=2,
-                        format_func=lambda r: f"{r} · {A.RUTAS[r]['tipo']} {A.RUTAS[r]['dificultad']}")
+                        format_func=lambda r: f"{r} · {A.RUTAS[r]['tipo']} {UI.dificultad_txt(A.RUTAS[r]['dificultad'])}")
 info = A.RUTAS[ruta]
 UM = A.umbrales_ruta(ruta)
 
-with c_ajustes.popover("⚙️ Ajustes", width="stretch"):
+with c_ajustes.popover("Ajustes", width="stretch"):
     demo = False
     if U.hay_demo():
         demo = st.toggle("Modo demostración (julio 2024)", value=U.DEMO_DEFAULT,
@@ -147,6 +125,10 @@ with c_ajustes.popover("⚙️ Ajustes", width="stretch"):
     UM["pp_malo"] = st.slider("Precipitación 'no subir' desde (mm en la jornada)", 0.5, 15.0,
                               float(UM["pp_malo"]), 0.5)
     forzar = (not demo) and st.button("↻ Actualizar pronóstico")
+
+# Lo primero que se ve tras elegir la ruta es la decisión; la ficha y los avisos van debajo.
+slot_veredicto = st.container()
+slot_plan_b = st.container()
 
 # ------------------------------------------------------------------ pronóstico
 try:
@@ -193,21 +175,29 @@ ib = A.mejor_dia(dias)
 mejor = dias.loc[ib]
 
 act_txt = datetime.fromtimestamp(actualizado, LIMA).strftime("%d/%m %H:%M")
-chips = [info["tipo"], info["dificultad"], info["dias"], f"salida típica {info['salida']}",
-         f"{puntos[0]['alt']:,} → {cima['alt']:,} m".replace(",", " ")]
-st.markdown("".join(f'<span class="chip">{c}</span>' for c in chips)
-            + f'<div style="color:#64748B;font-size:.85rem">{info["nota"]}</div>', unsafe_allow_html=True)
+ficha = [("Tipo", info["tipo"]), ("Dificultad", UI.dificultad_txt(info["dificultad"])), ("Duración", info["dias"]),
+         ("Salida típica", info["salida"]), ("Desnivel", f"{UI.mil(puntos[0]['alt'])} a {UI.mil(cima['alt'])} m"),
+         ("Pronóstico", act_txt)]
+st.markdown('<div class="ficha-ruta">' + "".join(f"<div><small>{k}</small><b>{v}</b></div>" for k, v in ficha)
+            + f'</div><p class="nota-ruta">{info["nota"]}</p>', unsafe_allow_html=True)
 if aviso:
-    st.info(f"ℹ️ {aviso[0].upper() + aviso[1:]}." + ("" if demo else f" Pronóstico del {act_txt}."))
+    st.markdown(UI.nota(f"{aviso[0].upper() + aviso[1:]}." + ("" if demo else f" Pronóstico del {act_txt}.")),
+                unsafe_allow_html=True)
 elif demo:
-    st.caption("🧪 Modo demostración: datos de julio 2024 de la competencia.")
+    st.markdown(UI.nota("Modo demostración: datos de julio de 2024 de la competencia.", "demo"), unsafe_allow_html=True)
 # El modelo se entrenó con data de febrero a junio de 2024 (y se evaluó en julio y agosto). De septiembre a enero el
 # pronóstico cae en meses que el modelo no vio: lo decimos con claridad (el paper base pide evaluar otras estaciones).
 MESES_VISTOS = range(2, 9)
 if not demo and pd.Timestamp(horas[0]).month not in MESES_VISTOS:
-    st.warning("🌧️ **Fuera de temporada:** el modelo MISOR se entrenó con datos de febrero a junio y se evaluó en julio y agosto. En estos meses "
-               "de lluvias el pronóstico es menos confiable: úsalo como referencia y contrástalo con la observación. "
-               "Los meses que mejor conoce coinciden con la temporada de escalada (mayo a agosto).")
+    st.markdown(UI.nota(
+        "<b>Fuera de temporada.</b> El modelo MISOR se entrenó con datos de febrero a junio y se evaluó en julio y "
+        "agosto. En estos meses de lluvias el pronóstico es menos confiable: úsalo como referencia y contrástalo con "
+        "la observación. Los meses que mejor conoce coinciden con la temporada de escalada (mayo a agosto).",
+        "alerta"), unsafe_allow_html=True)
+if not demo and ex is None:
+    st.markdown(UI.nota("<b>Sin datos de lluvia, nieve ni nubes.</b> No se pudo conectar con Open-Meteo; el semáforo usa "
+                        "solo temperatura y viento del modelo. Vuelve a intentar cuando tengas mejor señal.", "alerta"),
+                unsafe_allow_html=True)
 
 
 # ------------------------------------------------------------------ 1. ¿Qué día conviene subir?
@@ -227,17 +217,40 @@ def fecha_larga(d):
     return f"{U.DIAS_L[d.weekday()]} {d.strftime('%d/%m')}"
 
 
-color = U.COLOR_ESTADO[mejor["estado"]]
-lluvia_txt = ((f" · ❄️ {mejor['nieve']:.1f} cm" if mejor.get('nieve', 0) >= 0.1 else "")
-              + f" · 💧 {mejor['pp']:.1f} mm" if pd.notna(mejor.get("pp", np.nan)) else "")
-st.markdown(f"""<div class="hero" style="background:linear-gradient(135deg,{color} 0%,{P_} 140%)">
-<div class="k">{'Mejor día para la cumbre' if mejor['estado'] != 'Malo' else 'Ningún día bueno en el pronóstico'}</div>
-<div class="t">{mejor['icono']} {fecha_larga(mejor['fecha']).capitalize()} · {A.FRASE[mejor['estado']]}</div>
-<div class="d"><b>⏱️ {A.txt_ventana(mejor['ventana']).capitalize()}</b> (salida {j0:02d}:00, regreso {j1:02d}:00)<br>
-{lluvia_txt.strip(' ·')}{' · ' if lluvia_txt else ''}viento {A.nivel_viento_txt(mejor['v_max'])} del {mejor['dir_cumbre']}
-({mejor['v_max']:.0f} km/h) · cumbre {rango_txt(mejor['t_rango'])} (sensación mín. {mejor['wc_min']:.0f} °C)
-· 0 °C a {mil(mejor['iso0'])} m · confianza {mejor['confianza'].lower()}<br>{A.frase_dia(mejor)}</div></div>""",
-            unsafe_allow_html=True)
+def celda_lectura(ic, k, v, s=""):
+    # ic se ignora: el rótulo ya dice qué es; un ícono al lado solo duplicaría la palabra
+    return (f'<div><div class="k">{k}</div><div class="v">{v}</div>'
+            + (f'<div class="s">{s}</div>' if s else "") + "</div>")
+
+
+# Veredicto: lo único grande de la pantalla. El tamaño y el espacio marcan la jerarquía, no un fondo de color.
+r_cumbre = mejor["t_rango"]
+lectura = [
+    celda_lectura("wind", "Viento máximo",
+                  f'{UI.flecha_viento(mejor["dir_cumbre"])}{mejor["v_max"]:.0f}<small>km/h</small>',
+                  f'{A.nivel_viento_txt(mejor["v_max"]).capitalize()}, del {UI.dir_largo(mejor["dir_cumbre"])}'),
+    celda_lectura("thermometer", "Cumbre",
+                  "—" if r_cumbre is None else f'{UI.num(r_cumbre[0])} a {UI.num(r_cumbre[1])}<small>°C</small>',
+                  "rango probable en la jornada"),
+    celda_lectura("snowflake", "Sensación mínima", f'{UI.num(mejor["wc_min"])}<small>°C</small>', "el frío que se siente con el viento"),
+    celda_lectura("mountain-snow", "Nivel de congelamiento", f'{UI.mil(mejor["iso0"])}<small>m</small>',
+                  "sobre esta altura hace menos de 0 °C"),
+]
+if pd.notna(mejor.get("pp", np.nan)):
+    nv = mejor.get("nieve", 0)
+    lectura.append(celda_lectura("droplets", "Precipitación", f'{mejor["pp"]:.1f}<small>mm</small>',
+                                 f"nieve {nv:.1f} cm" if nv >= 0.1 else "sin nevada"))
+lectura.append(celda_lectura("gauge", "Confianza", mejor["confianza"], "cuánto coinciden las 14 redes del modelo"))
+titulo_veredicto = ("Mejor día para la cumbre" if mejor["estado"] != "Malo"
+                    else "Ningún día bueno en el pronóstico. El menos desfavorable:")
+slot_veredicto.markdown(f"""<section class="veredicto">
+<div class="lbl">{titulo_veredicto}</div>
+<div class="fecha">{fecha_larga(mejor['fecha']).capitalize()}</div>
+<div class="estado">{UI.sev(mejor['estado'], A.FRASE[mejor['estado']])}</div>
+<div class="ventana"><span><b>{A.txt_ventana(mejor['ventana']).capitalize()}</b>
+(salida {j0:02d}:00, regreso {j1:02d}:00)</span></div>
+<div class="lectura">{''.join(lectura)}</div>
+<p class="motivos">{A.frase_dia(mejor)}</p></section>""", unsafe_allow_html=True)
 
 
 # ------------------------------------------------------------------ Plan B: otra ruta que ese día se vea mejor
@@ -267,43 +280,69 @@ if mejor["estado"] != "Bueno":
     alternativas = [a for a in A.plan_b(ruta, mejor["fecha"], otras) if A.ORDEN[a["estado"]] < A.ORDEN[mejor["estado"]]]
     if alternativas:
         a = alternativas[0]
-        st.success(f"🔁 **Plan B para el {fecha_larga(mejor['fecha'])}:** ese día el **{a['ruta']}** "
-                   f"({a['dificultad']}{', más difícil' if a['mas_dificil'] else ''}, {mil(a['cima'])} m) se ve mejor: {A.EMOJI[a['estado']]} "
-                   f"{A.FRASE[a['estado']].lower()}, {A.txt_ventana(a['ventana'])}."
-                   + (f" También: {', '.join(x['ruta'] for x in alternativas[1:3])}." if len(alternativas) > 1 else ""))
+        slot_plan_b.markdown(UI.nota(
+            f"<b>Plan B para el {fecha_larga(mejor['fecha'])}.</b> Ese día el <b>{a['ruta']}</b> "
+            f"({a['dificultad']}{', más difícil' if a['mas_dificil'] else ''}, {mil(a['cima'])} m) se ve mejor: "
+            f"{UI.sev(a['estado'], A.FRASE[a['estado']].lower())}, {A.txt_ventana(a['ventana'])}."
+            + (f" También: {', '.join(x['ruta'] for x in alternativas[1:3])}." if len(alternativas) > 1 else ""),
+            "plan"), unsafe_allow_html=True)
     elif otras:
-        st.caption(f"🔁 Plan B: el {fecha_larga(mejor['fecha'])} ninguna otra ruta de {info['tipo'].lower()} se ve mejor; "
-                   "el mal tiempo es de toda la cordillera.")
+        slot_plan_b.markdown(UI.nota(f"Plan B: el {fecha_larga(mejor['fecha'])} ninguna otra ruta de "
+                                     f"{info['tipo'].lower()} se ve mejor; el mal tiempo es de toda la cordillera."),
+                             unsafe_allow_html=True)
 
-tarjetas = []
+# Días como tabla de instrumento: una fila por día, columnas comparables de un vistazo.
+hay_pp = "pp" in dias.columns and dias["pp"].notna().any()
+filas_dias = []
 for k, f in dias.iterrows():
-    col = U.COLOR_ESTADO[f["estado"]]
-    extra, precip = "", ""
-    if pd.notna(f.get("pp", np.nan)):
-        nv = f"❄️ {f['nieve']:.1f} cm · " if f.get("nieve", 0) >= 0.1 else ""
-        precip = f"<div><b>{nv}💧 {f['pp']:.1f} mm</b> · ☁️ {f['nubes']:.0f}%</div>"
-        if f.get("pp_tarde", 0) >= 2:
-            extra += "<div class='c'>⚠️ lluvia en la tarde: baja temprano</div>"
+    avisos = []
+    if pd.notna(f.get("pp", np.nan)) and f.get("pp_tarde", 0) >= 2:
+        avisos.append(("cloud-rain", "Lluvia en la tarde: baja temprano"))
     if f.get("ventisca"):
-        extra += "<div class='c'>🌬️❄️ posible ventisca: la ruta puede no verse</div>"
+        avisos.append(("wind", "Posible ventisca: la ruta puede no verse"))
     if f.get("baja_vis"):
-        extra += "<div class='c'>🌫️ baja visibilidad: la ruta puede no distinguirse</div>"
+        avisos.append(("eye-off", "Baja visibilidad: la ruta puede no distinguirse"))
     if isinstance(f.get("humedad_campo"), dict):
-        extra += f"<div class='c'>💧 noche húmeda en {f['humedad_campo']['campo']}: neblina o escarcha</div>"
+        avisos.append(("cloud-fog", f"Noche húmeda en {f['humedad_campo']['campo']}: neblina o escarcha"))
     if isinstance(f.get("noche_templada"), dict):
-        extra += f"<div class='c'>🌡️ noche templada en {f['noche_templada']['campo']}: nieve blanda</div>"
-    tarjetas.append(
-        f"<div class='dia{' top' if k == ib else ''}' style='border-top:5px solid {col}'>"
-        f"<div class='f'>{fecha_larga(f['fecha']).capitalize()}</div><div class='ic'>{f['icono']}</div>"
-        f"<div class='e' style='color:{col}'>{A.EMOJI[f['estado']]} {A.FRASE[f['estado']]}</div>"
-        f"<div>⏱️ {A.txt_ventana(f['ventana']).capitalize()}</div>"
-        f"{precip}<div><b>💨 {A.nivel_viento_txt(f['v_max']).capitalize()} ({f['v_max']:.0f} km/h, {f['dir_cumbre']})</b></div>"
-        f"<div>🌡️ Cumbre {rango_txt(f['t_rango'])} · sens. mín. {f['wc_min']:.0f}°</div>"
-        f"{extra}<div>🧊 0 °C a {mil(f['iso0'])} m</div>"
-        f"<div class='c'>Confianza {f['confianza'].lower()}</div></div>")
-st.markdown(f"<div class='dias'>{''.join(tarjetas)}</div>", unsafe_allow_html=True)
-st.caption("Cada día mira solo la jornada de cumbre y el punto más exigente de la ruta. "
-           "Desliza para ver más días →")
+        avisos.append(("thermometer-sun", f"Noche templada en {f['noche_templada']['campo']}: nieve blanda"))
+    r = f["t_rango"]
+    precip = ""
+    if hay_pp:
+        if pd.notna(f.get("pp", np.nan)):
+            nv = f.get("nieve", 0)
+            precip = (f"<td class='n'><span class='g'>{f['pp']:.1f}</span> mm<span class='s'>"
+                      + (f"nieve {nv:.1f} cm, " if nv >= 0.1 else "") + f"nubes {f['nubes']:.0f} %</span></td>")
+        else:
+            precip = "<td class='n'>—</td>"
+    filas_dias.append(
+        f"<tr class='{'mejor' if k == ib else ''}'>"
+        f"<td class='dia'><div class='dia-fila'><span class='cielo'>{UI.icono_emoji(f['icono'])}</span><div>"
+        f"<b>{fecha_larga(f['fecha']).capitalize()}</b>"
+        + ("<span class='marca-mejor'>Mejor día</span>" if k == ib else "") + "</div></div></td>"
+        f"<td class='cond'>{UI.sev(f['estado'], A.FRASE[f['estado']])}<span class='s'>Confianza {f['confianza'].lower()}</span></td>"
+        f"<td class='ventana'>{escape(A.txt_ventana(f['ventana']).capitalize())}</td>"
+        f"<td class='n'><span class='viento'>{UI.flecha_viento(f['dir_cumbre'])}<span class='g' style='color:{UI.TINTA}'>"
+        f"{f['v_max']:.0f}</span></span> km/h<span class='s'>{A.nivel_viento_txt(f['v_max'])}, del {UI.dir_largo(f['dir_cumbre'])}</span></td>"
+        f"<td class='n'><span class='g'>{'—' if r is None else f'{UI.num(r[0])} a {UI.num(r[1])}°'}</span>"
+        f"<span class='s'>sensación mín. {UI.num(f['wc_min'])}°</span></td>"
+        f"<td class='n'>{UI.mil(f['iso0'])} m</td>{precip}"
+        "</tr>")
+    if avisos:   # los avisos van en una sub-fila de ancho completo: siempre visibles, sin estirar la fila
+        cls = "sub mejor" if k == ib else "sub"
+        filas_dias[-1] = filas_dias[-1].replace("<tr class='", "<tr class='con-sub ", 1)
+        filas_dias.append(f"<tr class='{cls}'><td></td><td colspan='{6 + hay_pp}'><div class='avisos'>"
+                          + "".join(f"<span>{UI.icono(i)}{escape(t)}</span>" for i, t in avisos) + "</div></td></tr>")
+cab_dias = ["Día", "Condición", "Ventana de buen tiempo", "Viento máx.", "Cumbre",
+            "Congelamiento"] + (["Precipitación"] if hay_pp else [])
+st.markdown(f"<h3 class='h-seccion'>Próximos días</h3><div class='tabla'><table class='dias'><thead><tr>"
+            + "".join(f"<th>{c}</th>" for c in cab_dias) + f"</tr></thead><tbody>{''.join(filas_dias)}</tbody>"
+            "</table></div><p class='leyenda'>Cada día mira solo la jornada de cumbre (de la salida al regreso, "
+            f"{j0:02d}–{j1:02d} h) y el punto más exigente de la ruta. <b>Ventana de buen tiempo</b>: horas seguidas sin "
+            "viento fuerte, nieve, lluvia ni nubes cerradas. <b>Congelamiento</b>: altura sobre la que hace menos de "
+            "0 °C.</p>"
+            "<p class='pista-movil'>Desliza la tabla hacia los lados para ver todas las columnas.</p>",
+            unsafe_allow_html=True)
 
 
 # ------------------------------------------------------------------ tabla por altitud (para la ficha y la pestaña)
@@ -356,20 +395,27 @@ def color_temp(t):
 # ------------------------------------------------------------------ compartir y llevar sin señal
 generado = datetime.now(LIMA).strftime("%d/%m/%Y %H:%M")
 c1, c2 = st.columns(2)
-c1.link_button("📲 Compartir por WhatsApp", A.link_whatsapp(A.texto_whatsapp(ruta, dias, f"pronóstico del {act_txt}")),
+c1.link_button("Compartir por WhatsApp", A.link_whatsapp(A.texto_whatsapp(ruta, dias, f"pronóstico del {act_txt}")),
                width="stretch")
-c2.download_button("📥 Descargar ficha (se abre sin internet)",
+c2.download_button("Descargar ficha (funciona sin internet)",
                    A.ficha_html(ruta, info, dias, tabla_plana(tabla_altitud(mejor["fecha"])), generado),
                    file_name=f"misor_{ruta.lower().replace(' ', '_')}.html", mime="text/html",
                    width="stretch")
 
-with st.expander("🛰️ Mensaje corto para inReach (160 caracteres)"):
-    st.caption("Para que la oficina en Huaraz se lo mande al guía en la montaña por mensaje satelital.")
+st.markdown("<p class='offline'><b>Sin señal en la montaña:</b> descarga la ficha antes de salir; se abre en el "
+            "celular sin internet. Para actualizar el pronóstico, ver las pestañas y el mapa necesitas conexión.</p>",
+            unsafe_allow_html=True)
+
+with st.expander("Mensaje corto para inReach (mensaje satelital, 160 caracteres)"):
+    st.caption("Para que la oficina en Huaraz se lo mande al guía en la montaña por mensaje satelital. "
+               "Va abreviado para caber: cima = cumbre, sens = sensación térmica, v = viento, "
+               "0C@ = altura de congelamiento.")
     for _, f in dias.iterrows():
         st.code(A.texto_inreach(ruta, f), language=None)
 
 # ------------------------------------------------------------------ pestañas de detalle
-tab_alt, tab_hora, tab_mapa, tab_info = st.tabs(["⛰️ Por altitud", "🕐 Hora por hora", "🗺️ Mapa", "ℹ️ Cómo funciona"])
+st.markdown("<div style='height:16px'></div>", unsafe_allow_html=True)
+tab_alt, tab_hora, tab_mapa, tab_info = st.tabs(["Por altitud", "Hora por hora", "Mapa", "Cómo funciona"])
 opciones_dia = list(dias.fecha)
 
 
@@ -381,63 +427,69 @@ with tab_alt:
     fecha = elegir_dia("dia_alt")
     filas = tabla_altitud(fecha)
     iso_dia = float(np.nanmedian(iso0[pd.DatetimeIndex(horas).date == fecha]))
-    st.markdown("**Valores estimados por el modelo MISOR**: en estos campamentos no hay estaciones meteorológicas. "
-                "El modelo ve el terreno en cuadros de 3 km, así que la exposición al viento o lo cerrado del valle en "
-                "tu campamento pueden cambiar la temperatura real; por eso mostramos rangos. Contrástalos con lo que "
-                "observes en el terreno.")
-    html = ["<div class='tabla-alt'><table><tr><th></th>"
-            + "".join(f"<th>{n}<br><span style='font-weight:400'>{a % 24:02d}–{b:02d} h</span></th>"
-                      for n, a, b in TRAMOS) + "</tr>"]
+    st.markdown("<p class='texto-guia'><b>Valores estimados por el modelo MISOR.</b> En estos campamentos no hay "
+                "estaciones meteorológicas. El modelo ve el terreno en cuadros de 3 km, así que la exposición al viento "
+                "o lo cerrado del valle en tu campamento pueden cambiar la temperatura real; por eso mostramos rangos. "
+                "Contrástalos con lo que observes en el terreno.</p>", unsafe_allow_html=True)
+    html = ["<div class='tabla alt'><table><thead><tr><th>Punto</th>"
+            + "".join(f"<th>{n}<span class='s'>{a % 24:02d}–{b:02d} h</span></th>" for n, a, b in TRAMOS)
+            + "</tr></thead><tbody>"]
     if ex is not None:
         celdas = []
         for n, a, b in TRAMOS:
             c = A.cielo_tramo(ex.iloc[np.where(mascara_tramo(fecha, a, b))[0]])
-            celdas.append("<td style='background:#F8FAFC;color:#94A3B8'>—</td>" if c is None else
-                          f"<td style='background:#F0F9FF'><span style='font-size:1.3rem'>{c[0]}</span><br>"
-                          f"<span style='font-size:.8rem'>{c[1]}</span></td>")
-        html.append("<tr><td class='n'>Cielo en la cumbre<br><span style='font-weight:400;color:#64748B'>"
-                    "Open-Meteo</span></td>" + "".join(celdas) + "</tr>")
+            celdas.append("<td class='n'>—</td>" if c is None else
+                          f"<td><span class='viento'>{UI.icono_emoji(c[0])}<span>{escape(c[1])}</span></span></td>")
+        html.append("<tr><td><b>Cielo en la cumbre</b><span class='s'>Open-Meteo</span></td>" + "".join(celdas) + "</tr>")
     for f, p in zip(filas, reversed(puntos)):
-        hielo = " 🧊" if p["alt"] >= iso_dia else ""
-        html.append(f"<tr><td class='n'>{p['nombre']}{hielo}<br><span style='font-weight:400;color:#64748B'>"
-                    f"{mil(p['alt'])} m</span></td>")
+        hielo = (f" <span style='color:{UI.GRAFITO}'>{UI.icono('snowflake', 'sobre el nivel de congelamiento')}</span>"
+                 if p["alt"] >= iso_dia else "")
+        html.append(f"<tr><td><b>{escape(p['nombre'])}</b>{hielo}<span class='s num'>{mil(p['alt'])} m</span></td>")
         for n, *_ in TRAMOS:
             v = f[n]
             if v is None:
-                html.append("<td style='background:#F8FAFC;color:#94A3B8'>—</td>")
+                html.append("<td class='n'>—</td>")
                 continue
-            borde = (f"box-shadow:inset 0 0 0 2px {U.COLOR_ESTADO['Malo']};" if v[2] > UM["v_malo"] else
-                     f"box-shadow:inset 0 0 0 2px {U.COLOR_ESTADO['Regular']};" if v[2] > UM["v_reg"] else "")
-            html.append(f"<td style='background:{color_temp((v[0] + v[4]) / 2)};{borde}'><b>{ent(v[0])} a {ent(v[4])}°</b><br>"
-                        f"<span style='color:#334155;font-size:.8rem'>sens. mín. {ent(v[1])}°</span><br>"
-                        f"<span style='font-size:.8rem'>💨 {v[2]:.0f} {v[3]}</span></td>")
+            if v[2] > UM["v_malo"]:
+                c_v, i_v = UI.ROJO, UI.icono("octagon-x", "viento para no subir")
+            elif v[2] > UM["v_reg"]:
+                c_v, i_v = UI.OCRE, UI.icono("triangle-alert", "viento para ir con cuidado")
+            else:
+                c_v, i_v = UI.GRAFITO, ""
+            html.append(f"<td class='n'><span class='g'>{UI.num(v[0])} a {UI.num(v[4])}°</span>"
+                        f"<span class='s'>sensación mín. {UI.num(v[1])}°</span>"
+                        f"<span class='viento' style='color:{c_v}'>{i_v}{UI.flecha_viento(v[3])}{v[2]:.0f} km/h del {UI.dir_largo(v[3])}</span></td>")
         html.append("</tr>")
-    html.append("</table></div>")
+    html.append("</tbody></table></div>")
     st.markdown("".join(html), unsafe_allow_html=True)
-    st.caption(f"Rango probable de temperatura y sensación térmica mínima de cada tramo; viento máximo en km/h y de dónde sopla. "
-               f"🧊 = sobre la isoterma de 0 °C del día (~{mil(iso_dia)} m). Borde amarillo o rojo = viento "
-               f"'con cuidado' o 'no subir'. La temperatura se corrige del píxel de 3 km a la altitud real "
-               f"(−6.5 °C cada 1000 m); el viento del modelo es cerca del suelo, en crestas suele ser mayor.")
+    st.markdown(
+        f"<p class='leyenda'>Rango probable de temperatura y sensación térmica mínima de cada tramo; viento máximo "
+        f"en km/h, con la flecha hacia donde sopla. {UI.icono('snowflake')} = el punto queda sobre el nivel de congelamiento del día "
+        f"(~{mil(iso_dia)} m). <span style='color:{UI.OCRE}'>{UI.icono('triangle-alert')} con cuidado</span> y "
+        f"<span style='color:{UI.ROJO}'>{UI.icono('octagon-x')} no subir</span> marcan el viento sobre los límites. "
+        "La temperatura se corrige de la altura del cuadro de 3 km a la altitud real del punto (−6.5 °C cada 1000 m); el viento del modelo es "
+        "cerca del suelo, en crestas suele ser mayor.</p>", unsafe_allow_html=True)
     if sol is not None and fecha in sol.index:
         s = sol.loc[fecha]
-        uv = f" · índice UV máximo {s['uv_max']:.0f} (usa lentes y bloqueador)" if pd.notna(s["uv_max"]) else ""
-        st.markdown(f"☀️ Sol directo en la cumbre desde ~**{s['sale']:%H:%M}** (en campamentos y vertientes en sombra "
-                    f"llega más tarde) · se pone **{s['pone']:%H:%M}**{uv}")
+        uv = f"; radiación solar (índice UV) máxima {s['uv_max']:.0f}, usa lentes oscuros y bloqueador" if pd.notna(s["uv_max"]) else ""
+        st.markdown(f"<div class='sol'><span>Sol directo en la cumbre desde ~<b>{s['sale']:%H:%M}</b> "
+                    f"(en campamentos y vertientes en sombra llega más tarde); se pone a las <b>{s['pone']:%H:%M}</b>{uv}.</span></div>",
+                    unsafe_allow_html=True)
 
 with tab_hora:
     fecha = elegir_dia("dia_hora")
     hidx = pd.DatetimeIndex(horas)
     m = hidx.date == fecha
     hx = list(hidx[m])
-    paleta = ["#94A3B8", "#38BDF8", "#2B7BBA", "#1E3A5F", "#0F172A"][-len(puntos):]
+    paleta = ["#C3CBD1", "#98A3AC", "#6B7884", "#3B4955", UI.ACENTO][-len(puntos):]  # grises por altitud; la cumbre en acento
 
     f1 = go.Figure()
     for p, c in zip(puntos, paleta):
         f1.add_trace(go.Scatter(x=hx, y=p["wc"][m], name=f"{p['nombre']} ({p['alt']} m)",
                                 line=dict(color=c, width=2.5)))
-    f1.add_hline(y=UM["wc_reg"], line=dict(color=U.COLOR_ESTADO["Regular"], dash="dash"),
+    f1.add_hline(y=UM["wc_reg"], line=dict(color=UI.OCRE, dash="dash", width=1),
                  annotation_text="con cuidado", annotation_position="bottom right")
-    f1.add_vrect(x0=hx[0].replace(hour=j0), x1=hx[0].replace(hour=j1), fillcolor="#38BDF8", opacity=0.08,
+    f1.add_vrect(x0=hx[0].replace(hour=j0), x1=hx[0].replace(hour=j1), fillcolor=UI.ACENTO, opacity=0.06,
                  line_width=0, annotation_text="jornada", annotation_position="top left")
     f1.update_layout(title="Sensación térmica por punto de la ruta (°C)", height=340, hovermode="x unified",
                      margin=dict(l=10, r=10, t=60, b=10), legend=dict(orientation="h", y=-0.2))
@@ -450,9 +502,13 @@ with tab_hora:
                             line=dict(color=P_, width=3)))
     if ex is not None and ex["v500"].iloc[np.where(m)[0]].notna().any():
         f2.add_trace(go.Scatter(x=hx, y=ex["v500"].iloc[np.where(m)[0]], name="Viento libre a ~5 600 m (Open-Meteo)",
-                                line=dict(color="#94A3B8", dash="dot")))
-    f2.add_hrect(y0=UM["v_reg"], y1=UM["v_malo"], fillcolor=U.COLOR_ESTADO["Regular"], opacity=0.12, line_width=0)
-    f2.add_hrect(y0=UM["v_malo"], y1=max(120, UM["v_malo"] + 10), fillcolor=U.COLOR_ESTADO["Malo"], opacity=0.10,
+                                line=dict(color=UI.NIEBLA, dash="dot")))
+    f2.add_hrect(y0=UM["v_reg"], y1=UM["v_malo"], fillcolor=UI.OCRE, opacity=0.08, line_width=0,
+                 annotation_text="con cuidado", annotation_position="top left",
+                 annotation_font=dict(color=UI.OCRE, size=12))
+    f2.add_hrect(y0=UM["v_malo"], y1=max(120, UM["v_malo"] + 10), fillcolor=UI.ROJO, opacity=0.06,
+                 annotation_text="no subir", annotation_position="bottom left",
+                 annotation_font=dict(color=UI.ROJO, size=12),
                  line_width=0)
     f2.update_yaxes(range=[0, max(UM["v_malo"] + 15, float(np.nanmax(cima["v"][m])) + 10)])
     f2.update_layout(title="Viento (km/h)", height=320, hovermode="x unified", margin=dict(l=10, r=10, t=60, b=10),
@@ -461,27 +517,27 @@ with tab_hora:
     a.plotly_chart(f2, width="stretch")
 
     f3 = go.Figure()
-    f3.add_trace(go.Scatter(x=hx, y=iso0[m], name="Isoterma 0 °C · MISOR", line=dict(color=P_, width=3)))
+    f3.add_trace(go.Scatter(x=hx, y=iso0[m], name="Nivel de congelamiento · MISOR", line=dict(color=P_, width=3)))
     if ex is not None and ex["iso0_om"].iloc[np.where(m)[0]].notna().any():
-        f3.add_trace(go.Scatter(x=hx, y=ex["iso0_om"].iloc[np.where(m)[0]], name="Isoterma 0 °C · Open-Meteo",
-                                line=dict(color="#94A3B8", dash="dot")))
+        f3.add_trace(go.Scatter(x=hx, y=ex["iso0_om"].iloc[np.where(m)[0]], name="Nivel de congelamiento · Open-Meteo",
+                                line=dict(color=UI.NIEBLA, dash="dot")))
     for p in puntos:
-        f3.add_hline(y=p["alt"], line=dict(color="#CBD5E1", width=1),
+        f3.add_hline(y=p["alt"], line=dict(color=UI.REGLA, width=1),
                      annotation_text=p["nombre"], annotation_position="right", annotation_font_size=10)
-    f3.update_layout(title="Isoterma de 0 °C vs. altitud de tus campos (m)", height=320, hovermode="x unified",
+    f3.update_layout(title="Nivel de congelamiento (0 °C) frente a la altura de tus campos (m)", height=320, hovermode="x unified",
                      margin=dict(l=10, r=80, t=60, b=10), legend=dict(orientation="h", y=-0.25))
     f3.update_xaxes(**HORA_EJE)
     b.plotly_chart(f3, width="stretch")
-    st.caption("Si la isoterma de 0 °C pasa por encima de tus campos, la nieve se ablanda y aumenta el riesgo de "
+    st.caption("Si el nivel de congelamiento pasa por encima de tus campos, la nieve se ablanda y aumenta el riesgo de "
                "caída de rocas, hielo y avalanchas: conviene salir más temprano.")
 
     if ex is not None and ex["lluvia"].iloc[np.where(m)[0]].notna().any():
         e = ex.iloc[np.where(m)[0]]
         f4 = go.Figure()
-        f4.add_trace(go.Bar(x=hx, y=e["lluvia"], name="Precipitación (mm/h)", marker_color="#2B7BBA"))
-        f4.add_trace(go.Bar(x=hx, y=e["nieve"], name="Nevada (cm/h)", marker_color="#A5B4FC"))
+        f4.add_trace(go.Bar(x=hx, y=e["lluvia"], name="Precipitación (mm/h)", marker_color=UI.ACENTO))
+        f4.add_trace(go.Bar(x=hx, y=e["nieve"], name="Nevada (cm/h)", marker_color="#A9C7D6"))
         f4.add_trace(go.Scatter(x=hx, y=e["nubes"], name="Nubosidad (%)", yaxis="y2",
-                                line=dict(color="#94A3B8")))
+                                line=dict(color=UI.NIEBLA)))
         f4.update_layout(title="Precipitación y nubes en la cumbre (Open-Meteo)", barmode="stack", height=300,
                          hovermode="x unified", margin=dict(l=10, r=10, t=60, b=10), legend=dict(orientation="h", y=-0.25),
                          yaxis2=dict(overlaying="y", side="right", range=[0, 100], showgrid=False))
@@ -494,8 +550,8 @@ with tab_hora:
         st.dataframe(pd.DataFrame({
             "Hora": [U.etiqueta(h) for h in hx], "Temp. (°C)": np.round(cima["t"][m], 1),
             "Sensación (°C)": np.round(cima["wc"][m], 1), "Viento (km/h)": np.round(cima["v"][m]).astype(int),
-            "Dirección": cima["dir"][m], "Humedad (%)": np.round(cima["hr"][m]).astype(int),
-            "Isoterma 0 °C (m)": np.round(iso0[m], -1).astype(int)}), hide_index=True, width="stretch")
+            "Viento desde": [UI.dir_largo(d) for d in cima["dir"][m]], "Humedad (%)": np.round(cima["hr"][m]).astype(int),
+            "Nivel de congelamiento (m)": np.round(iso0[m], -1).astype(int)}), hide_index=True, width="stretch")
 
 with tab_mapa:
     fecha = elegir_dia("dia_mapa")
@@ -522,8 +578,8 @@ with tab_mapa:
     fig.add_trace(go.Scatter(x=[p["lon"] for p in puntos], y=[p["lat"] for p in puntos], mode="lines+markers+text",
                              text=[p["nombre"] if q in (0, len(puntos) - 1) else "" for q, p in enumerate(puntos)],
                              textposition="middle right",
-                             textfont=dict(color="#0F172A", size=12), line=dict(color="#0F172A", width=3),
-                             marker=dict(size=10, color="white", line=dict(color="#0F172A", width=2)),
+                             textfont=dict(color=UI.TINTA, size=12, family=UI.FUENTE_UI), line=dict(color=UI.TINTA, width=2.5),
+                             marker=dict(size=10, color="white", line=dict(color=UI.TINTA, width=2)),
                              hovertext=[f"{p['nombre']} ({p['alt']} m)<br>{p['t'][k]:.0f} °C · sensación "
                                         f"{p['wc'][k]:.0f} °C · viento {p['v'][k]:.0f} km/h" for p in puntos],
                              hovertemplate="%{hovertext}<extra></extra>"))
@@ -536,21 +592,21 @@ with tab_mapa:
 with tab_info:
     st.markdown(f"""
 **¿De dónde sale este pronóstico?** Tomamos el pronóstico global GFS (cuadros de ~27 km, que no distinguen un valle
-de una cumbre) y lo pasamos por **MISOR**, un ensamble de {len(modelo.redes)} redes neuronales entrenadas con
-simulaciones WRF a 3 km de la Cordillera Blanca. MISOR devuelve temperatura, humedad y viento cada 3 km, hora por
-hora. Es el mismo modelo con el que competimos en Kaggle (score {U.SCORE_KAGGLE}: reduce a la mitad el error frente
+de una cumbre) y lo pasamos por **MISOR**, un conjunto de {len(modelo.redes)} redes neuronales (programas de inteligencia artificial) entrenadas con
+simulaciones del clima de alta resolución (modelo WRF) a 3 km de la Cordillera Blanca. MISOR devuelve temperatura, humedad y viento cada 3 km, hora por
+hora. Es el mismo modelo con el que competimos en la plataforma Kaggle (puntaje {U.SCORE_KAGGLE}: reduce a la mitad el error frente
 al promedio histórico; en temperatura, de ~2 °C a ~1 °C).
 
 **¿Qué calculamos nosotros?**
 - La temperatura en cada campamento y en la cumbre, corrigiendo del cuadro de 3 km a la altitud real.
 - La sensación térmica con el viento (fórmula de Environment Canada).
-- La **isoterma de 0 °C** con el propio modelo: en la zona de la ruta comparamos temperatura y altura de cada
+- El **nivel de congelamiento** (isoterma de 0 °C, la altura sobre la que hace menos de 0 °C) con el propio modelo: en la zona de la ruta comparamos temperatura y altura de cada
   cuadro de 3 km y buscamos la altura donde la temperatura cruza 0 °C.
-- La **confianza**: si las redes del ensamble coinciden, la confianza es alta; si discrepan, o el día está lejos,
+- La **confianza**: si las redes del modelo coinciden, la confianza es alta; si discrepan, o el día está lejos,
   baja.
 - El **semáforo** de cada día, mirando solo la jornada de cumbre ({j0:02d}–{j1:02d} h) y el punto más exigente.
 
-**Lo que cambiamos con los guías.** Entrevistamos a guías de la AGMP y ajustamos la app con lo que nos dijeron:
+**Lo que cambiamos con los guías.** Entrevistamos a guías de la AGMP (Asociación de Guías de Montaña del Perú) y ajustamos la app con lo que nos dijeron:
 el frío casi no decide (se sube con equipo para −20 a −30 °C), lo que manda es la **nevada en la parte alta**; el
 viento tolerable **baja con la altitud** de la cumbre; el cielo se muestra **por tramos de la noche** para calcular la
 hora de salida; avisamos de **ventisca** (nieve con viento que tapa la huella) y de **noche templada** (la nieve no
@@ -573,8 +629,8 @@ certificado ni la observación en el terreno.
     c = st.columns(3)
     c[0].metric("Pronóstico", act_txt, help="Hora de Lima de la última descarga del GFS")
     c[1].metric("Horas pronosticadas", f"{len(times)} h")
-    c[2].metric("Redes en el ensamble", len(modelo.redes))
+    c[2].metric("Redes del modelo", len(modelo.redes))
 
-st.markdown(f'<div class="pie">MISOR Andes · Hackathon IA PUCP 2026 · Kaggle {U.SCORE_KAGGLE} · '
-            f'<a href="https://github.com/miguelcast27/misor" target="_blank">GitHub</a><br>'
+st.markdown(f'<div class="pie">MISOR Andes, Hackathon IA PUCP 2026. Puntaje en Kaggle: {U.SCORE_KAGGLE}. '
+            f'<a href="https://github.com/miguelcast27/misor" target="_blank">Código en GitHub</a>.<br>'
             f'Herramienta de apoyo: no reemplaza el criterio de un guía certificado.</div>', unsafe_allow_html=True)
