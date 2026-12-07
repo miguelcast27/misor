@@ -159,6 +159,29 @@ def mejor_ventana(estados, aceptables=("Bueno",)):
     return mejor
 
 
+# ---------------------------------------------------------------- mapas
+def sombreado(dem, dx=3000.0, azimut=315, altura_sol=45):
+    """Relieve sombreado (hillshade) del DEM, en [0, 1]: da contexto de valles y cumbres bajo los mapas."""
+    gy, gx = np.gradient(np.asarray(dem, float), dx, dx)
+    pend, asp = np.arctan(np.hypot(gx, gy)), np.arctan2(-gx, gy)
+    az, alt = np.radians(azimut), np.radians(altura_sol)
+    hs = np.sin(alt) * np.cos(pend) + np.cos(alt) * np.sin(pend) * np.cos(az - asp)
+    return np.clip(hs, 0, 1)
+
+
+def escala_umbral(zmin, zmax, umbral):
+    """Escala de colores con el BLANCO exactamente en el umbral: azul = por debajo (helada), cálidos = por encima."""
+    mid = float(np.clip((umbral - zmin) / max(zmax - zmin, 1e-6), 0.02, 0.98))
+    return [[0, "#08306b"], [mid * 0.45, "#2171b5"], [mid * 0.85, "#9ecae1"], [mid, "#f7f7f7"],
+            [mid + (1 - mid) * 0.35, "#fee090"], [mid + (1 - mid) * 0.7, "#f46d43"], [1, "#a50026"]]
+
+
+# Posición de cada etiqueta para que no se pisen (Laguna 69, Huascarán y Yungay están muy cerca)
+POS_ETIQUETA = {"Huaraz": "middle right", "Carhuaz": "middle left", "Yungay": "bottom left", "Caraz": "top left",
+                "Recuay": "middle right", "Chacas": "bottom center", "Nevado Huascarán": "middle right",
+                "Laguna 69": "top right"}
+
+
 # ---------------------------------------------------------------- tiempo
 DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
 DIAS_L = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]

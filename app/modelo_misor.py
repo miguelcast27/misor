@@ -196,13 +196,15 @@ class ModeloMISOR:
         return self.s["clim"][h] + np.einsum("nijk,ijkl->nijl", A, self.s["ridge_W"])
 
     @torch.no_grad()
-    def predecir(self, X, times, bs=64, suavizar_00utc=False):
+    def predecir(self, X, times, bs=64, suavizar_00utc=False, devolver_dispersion=False):
         """X: (H, 17, 13, 4) GFS crudo (RH %, T K, U, V m/s); times: 'YYYYMMDDHH' UTC.
         Devuelve (H, 70, 35, 4) a 3 km, fila 0 = sur, columna 0 = oeste.
 
         suavizar_00utc: el WRF de entrenamiento tiene un salto artificial a las 00 UTC (19:00 en Lima),
         probablemente por el reinicio diario de la simulación; el modelo lo aprende. Para el PRODUCTO conviene
-        True (reemplaza las 00 UTC por el promedio de 23 y 01 UTC). Para Kaggle, False (el test se mide contra ese WRF)."""
+        True (reemplaza las 00 UTC por el promedio de 23 y 01 UTC). Para Kaggle, False (el test se mide contra ese WRF).
+        devolver_dispersion: si es True devuelve (P, D), con D = desviación estándar entre las configuraciones del
+        ensamble (incluido el ridge), misma forma que P. Sirve como indicador de confianza del pronóstico."""
         X = np.asarray(X, np.float32)
         times = np.asarray(times).astype(str)
         h_all = _hora(times)
@@ -220,6 +222,7 @@ class ModeloMISOR:
             por_config.setdefault(nombre, []).append(np.concatenate(out))
         por_config = {k: np.mean(v, 0) for k, v in por_config.items()}
         ridge = self._ridge(X, times)
+        D = np.std(np.stack(list(por_config.values()) + [ridge]), 0).astype(np.float32) if devolver_dispersion else None
         if self.receta is None:               # v5: 80 % promedio de redes + 20 % ridge
             P = (1 - W_RIDGE) * por_config["red"] + W_RIDGE * ridge
         else:                                 # v6+: pesos por variable + suavizado entre horas
@@ -246,4 +249,4 @@ class ModeloMISOR:
                     if a is not None and b is not None:
                         P[i] = (P[a] + P[b]) / 2
         P[..., 0] = P[..., 0].clip(0, 100)
-        return P.astype(np.float32)
+        return (P.astype(np.float32), D) if devolver_dispersion else P.astype(np.float32)
