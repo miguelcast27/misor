@@ -2,7 +2,7 @@
 
 **Equipo MISOR** · Hackathon IA PUCP 2026 (DSC PUCP × IA-PUCP)
 
-Convertimos el pronóstico global GFS (~27 km) en mapas de 3 km de humedad relativa, temperatura y viento para la Cordillera Blanca, y los llevamos a un producto: [completar con el usuario y la propuesta de valor elegidos].
+Convertimos el pronóstico global GFS (~27 km) en mapas de 3 km de humedad relativa, temperatura y viento para la Cordillera Blanca, y los llevamos a **MISOR Andes**, un pronóstico de montaña para guías y andinistas: qué día conviene subir, a qué hora salir y hasta qué hora hay margen, campamento por campamento.
 
 | | |
 |---|---|
@@ -14,40 +14,66 @@ Convertimos el pronóstico global GFS (~27 km) en mapas de 3 km de humedad relat
 
 ## Producto
 
-[Sección para el equipo de producto: a quién ayuda, qué decisión le permite tomar, capturas y link de la demo.]
+**MISOR Andes** ayuda a guías de alta montaña y andinistas de la Cordillera Blanca a tomar la decisión del día de cumbre: **qué día subir, a qué hora salir y hasta qué hora hay margen**, con el pronóstico de su ruta campamento por campamento. El detalle (usuario, entrevistas a guías, propuesta de valor) está en [REPORTE_PRODUCTO.md](REPORTE_PRODUCTO.md).
 
-### Correr la app
+| Pieza | Dónde | Tecnología |
+|---|---|---|
+| App | [misorapp.streamlit.app](https://misorapp.streamlit.app) · `app/app_misor.py` | Streamlit (Streamlit Community Cloud) |
+| Landing page | [misor-landing.vercel.app](https://misor-landing.vercel.app) · `app/landing/` | HTML/CSS estático (Vercel) |
+| Datos en vivo | `app/gfs_forecast.py`, `app/andes.py` | API de Open-Meteo (GFS y complementos), gratis y sin API key |
+| Modelo | `app/modelo_misor.py` + `models/` | PyTorch en CPU |
 
-Requisitos: Python 3.10 o superior y conexión a internet (la app descarga el pronóstico actual).
+### Correr la app en local
+
+Requisitos: **Python 3.10 o superior** y conexión a internet (la app descarga el pronóstico GFS actual de Open-Meteo). No necesita API keys, cuentas ni GPU. Probado con Python 3.12 y Streamlit 1.68.
+
+Linux o macOS:
 
 ```bash
 git clone https://github.com/miguelcast27/misor.git
 cd misor
+python -m venv .venv
+source .venv/bin/activate
 pip install -r app/requirements.txt
 streamlit run app/app_misor.py
 ```
 
-**MISOR Andes (`app/app_misor.py`)**: pronóstico de montaña para guías y andinistas de la Cordillera Blanca. Eliges la ruta (Laguna 69, Vallunaraju, Pisco, Ishinca, Chopicalqui, Alpamayo, Huascarán Sur) y la app dice **qué día conviene subir** (semáforo por día que mira solo la jornada de cumbre y el punto más exigente), con el pronóstico **por altitud** de cada campamento y la cumbre, la **isoterma de 0 °C calculada con el propio modelo**, la **confianza** del pronóstico (acuerdo entre las redes del ensamble), una **ficha que se abre sin internet** y un resumen para **WhatsApp**. Lluvia, nevada, nubes, tormentas, viento a ~5 600 m, UV y horas de sol vienen de Open-Meteo y se muestran aparte, sin mezclarse con el modelo. La lógica está en `app/andes.py` y las funciones compartidas en `app/utils.py`.
+Windows (PowerShell):
 
-**Landing page (`app/landing/index.html`)**: HTML/CSS estático, desplegada en [misor-landing.vercel.app](https://misor-landing.vercel.app); también se abre directo en el navegador. El botón "Ir a la App" apunta a [misorapp.streamlit.app](https://misorapp.streamlit.app) (variable `APP_URL` al final del HTML); para probar con la app local, abre `index.html?app=http://localhost:8501`. Las imágenes de demo salen del modelo real: `python app/landing/generar_assets.py`.
+```powershell
+git clone https://github.com/miguelcast27/misor.git
+cd misor
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r app/requirements.txt
+streamlit run app/app_misor.py
+```
 
-Variables de entorno: `MISOR_DEMO=1` (modo demo por defecto), `MISOR_CACHE_HOURS` (1), `MISOR_FORECAST_HOURS` (48).
-
-Los prototipos originales siguen disponibles como referencia: `app/app_streamlit.py` y `app/app_montana.py`.
+Se abre en el navegador en `http://localhost:8501`. La primera carga tarda unos 20 a 30 s (descarga 120 horas de GFS y corre el modelo); luego usa la descarga guardada en `app/gfs_cache_*.npz`, que se renueva cada hora. Hay que correrla **desde la raíz del repositorio** para que tome el tema de `.streamlit/config.toml`.
 
 `app/requirements.txt` instala solo lo que necesita el producto, con torch en versión CPU: la app no usa GPU y así se evita descargar ~2 GB de librerías CUDA en Linux. Para entrenar se usa `requirements.txt` de la raíz. Con el modelo completo, la app predice 50 horas en ~5 s en una CPU de 2 núcleos.
 
-Se abre en el navegador. Por defecto descarga el pronóstico GFS actual de la API de Open-Meteo (`app/gfs_forecast.py`), lo pasa por nuestro modelo y muestra tres pestañas:
+**Variables de entorno** (todas opcionales; la app funciona sin definir ninguna):
 
-- **Mapa por hora**: temperatura, humedad o viento a 3 km, con comparación lado a lado contra el GFS original de 27 km.
-- **Alerta de heladas**: temperatura mínima del periodo, zonas bajo el umbral elegido y una tabla por lugar con la hora de la mínima.
-- **Pronóstico en un punto**: serie hora por hora en un lugar (Huaraz, Carhuaz, Yungay, Caraz, Recuay, Chacas, Huascarán, Laguna 69) o en coordenadas propias.
+| Variable | Por defecto | Para qué sirve |
+|---|---|---|
+| `MISOR_FORECAST_HOURS` | `120` | Horas de pronóstico GFS que se descargan |
+| `MISOR_CACHE_HOURS` | `1` | Cada cuántas horas se vuelve a descargar el GFS |
+| `MISOR_DEMO` | `0` | `1` = arranca en modo demostración (necesita `data/test.npz`) |
 
-Si la data de Kaggle está en `data/`, aparece también el modo **Demostración (julio 2024)**, útil para presentar sin internet (`MISOR_DEMO=1` lo pone como opción por defecto).
+Ejemplo: `MISOR_DEMO=1 streamlit run app/app_misor.py` (en PowerShell: `$env:MISOR_DEMO="1"; streamlit run app/app_misor.py`).
 
-**Prototipo alternativo para guías y andinistas:** `streamlit run app/app_montana.py`. Para 3 rutas (Laguna 69, Nevado Pisco y Huascarán Sur) muestra la **ventana de buen tiempo** (días × horas en verde, amarillo o rojo, con el motivo de cada alerta), el **perfil de la ruta** (temperatura corregida a la altitud real de cada punto, sensación térmica y viento por nivel) y un mapa. En modo en vivo suma lluvia, nevada y nubosidad de Open-Meteo en la cumbre. Los umbrales son provisionales y se ajustan en la barra lateral.
+**Sin internet:** si pones la data de Kaggle en `data/` (ver [data/README.md](data/README.md)), en **Ajustes** aparece el *Modo demostración (julio 2024)*, útil para presentar sin conexión. Si Open-Meteo no responde, la app usa la última descarga guardada.
 
-El ejemplo de línea de comandos del template sigue disponible y también usa nuestro modelo: `python app/ejemplo_producto.py`.
+### Qué muestra la app
+
+Eliges la ruta (Laguna 69, Vallunaraju, Pisco, Ishinca, Chopicalqui, Alpamayo, Huascarán Sur) y la app muestra primero el **mejor día para la cumbre** con su estado (buen día / con cuidado / no subir) y la **ventana de buen tiempo** en horas exactas; luego una tarjeta por día con viento, temperatura en la cumbre, nivel de 0 °C y precipitación, y los avisos de la semana. Debajo, cuatro pestañas: **Por altitud** (cada campamento y la cumbre por tramos de la noche y el día), **Hora por hora** (gráficos), **Mapa** (a 3 km con relieve) y **Cómo funciona**. Se puede compartir por **WhatsApp**, descargar una **ficha que se abre sin internet** y copiar un mensaje de 160 caracteres para **inReach**.
+
+Lluvia, nevada, nubes, tormentas, viento a ~5 600 m, UV y horas de sol vienen de Open-Meteo y se muestran aparte, sin mezclarse con el modelo. El código de la app: `app/app_misor.py` (pantalla), `app/andes.py` (lógica de montaña), `app/ui.py` (sistema visual) y `app/utils.py` (funciones compartidas).
+
+**Landing page (`app/landing/index.html`)**: HTML/CSS estático, desplegada en [misor-landing.vercel.app](https://misor-landing.vercel.app); también se abre directo en el navegador. El botón "Ir a la App" apunta a [misorapp.streamlit.app](https://misorapp.streamlit.app) (variable `APP_URL` al final del HTML); para probar con la app local, abre `index.html?app=http://localhost:8501`. Las imágenes de demo salen del modelo real: `python app/landing/generar_assets.py`.
+
+**Otros:** los prototipos originales siguen como referencia (`streamlit run app/app_streamlit.py` para agricultura y `app/app_montana.py` para montaña) y el ejemplo de línea de comandos del template también usa nuestro modelo: `python app/ejemplo_producto.py`.
 
 ## El modelo
 
@@ -105,7 +131,8 @@ Las semillas están fijas (0 y 1). Entre GPU y CPU puede haber diferencias numé
 ```text
 ├── README.md
 ├── REPORTE_PRODUCTO.md
-├── requirements.txt
+├── requirements.txt             ← dependencias para entrenar
+├── .streamlit/config.toml       ← tema de la app (colores y fuente)
 ├── data/                        ← data de Kaggle (no se sube a GitHub)
 ├── train/
 │   ├── submission_notebook.ipynb   ← entrena el ensamble final y genera submission.csv + models/
@@ -119,7 +146,9 @@ Las semillas están fijas (0 y 1). Entre GPU y CPU puede haber diferencias numé
 └── app/
     ├── app_misor.py             ← producto: MISOR Andes (guías y andinistas)
     ├── andes.py                 ← rutas, semáforo por día, isoterma 0 °C, confianza, ficha y WhatsApp
+    ├── ui.py                    ← sistema visual (colores, tipografía Montserrat, íconos, componentes)
     ├── utils.py                 ← funciones compartidas de la app
+    ├── requirements.txt         ← dependencias solo de la app (torch CPU)
     ├── landing/                 ← landing page estática (index.html, styles.css, assets/)
     ├── app_streamlit.py, app_montana.py  ← prototipos originales (referencia)
     ├── modelo_misor.py          ← nuestro modelo listo para usar

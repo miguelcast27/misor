@@ -6,19 +6,25 @@
 
 ---
 
+## Resumen del producto
+
+**MISOR** hace *downscaling* del pronóstico global **GFS (~27 km)** a la resolución de las simulaciones **WRF (3 km)** de la **Cordillera Blanca**: a partir de las 17 × 13 celdas del GFS predice, hora por hora, mapas de 70 × 35 píxeles de **humedad relativa, temperatura y viento (componentes U y V)**. Sobre esa salida construimos **MISOR Andes**, un pronóstico de montaña que le dice a guías y andinistas qué día conviene subir, a qué hora salir y hasta qué hora hay margen, campamento por campamento.
+
+---
+
 ## 1. ¿Qué modelo o arquitectura usaron?
 
-Un **ensamble de 14 redes convolucionales** (7 configuraciones × 2 semillas) más un **modelo lineal (ridge) por píxel**. Cada red toma varias horas del GFS alrededor de la hora a predecir (de t−2 a t, de t−2 a t+2 o de t−6 a t+6), normalizadas, más la hora del día; codifica el GFS a 27 km, lo interpola a la grilla de 3 km y lo combina con el relieve (DEM) y un mapa estático aprendido. Predice la **anomalía** respecto de la climatología de esa hora. Usamos tres arquitecturas: `base` (CNN del starter), `v2` (encoder más profundo con bloques residuales dilatados a 3 km) y `unet` (U-Net a tres escalas), con variantes de más peso a los últimos 30 días, promedio exponencial de pesos (EMA) y climatología reciente. El ensamble final es 80 % el promedio simple de las redes + 20 % ridge, suavizado entre horas vecinas y con la humedad recortada a 0–100 %. La pérdida es la propia métrica del leaderboard (RMSE sobre el RMSE de la climatología, promediado por variable).
+Un **ensamble de redes convolucionales** (7 configuraciones × varias semillas) más un **modelo lineal (ridge) por píxel**. La versión final pasa de **14 redes** (7 × 2 semillas, la v7 que está publicada en `models/` y usa la app) a **28 redes** (7 × 4 semillas). Cada red toma varias horas del GFS alrededor de la hora a predecir (de t−2 a t, de t−2 a t+2 o de t−6 a t+6), normalizadas, más la hora del día; codifica el GFS a 27 km, lo interpola a la grilla de 3 km y lo combina con el relieve (DEM) y un mapa estático aprendido. Predice la **anomalía** respecto de la climatología de esa hora. Usamos tres arquitecturas: `base` (CNN del starter), `v2` (encoder más profundo con bloques residuales dilatados a 3 km) y `unet` (U-Net a tres escalas), con variantes de más peso a los últimos 30 días, promedio exponencial de pesos (EMA) y climatología reciente. El ensamble final es **80 % el promedio simple de las redes + 20 % ridge**, con **suavizado horario** (cada hora se mezcla con sus vecinas) y la humedad recortada a 0–100 %. La pérdida es la propia métrica del leaderboard (RMSE sobre el RMSE de la climatología, promediado por variable).
 
 Validamos con **3 cortes temporales** (segunda quincena de mayo, primera y segunda de junio), entrenando siempre solo con la data anterior a cada corte, como pasa con el test real, y con 2 semillas por prueba. Una idea entraba solo si subía el promedio sin empeorar ningún corte (`train/experimentos_cv.ipynb` y `experimentos_cv2.ipynb`).
 
 | | |
 |---|---|
-| Arquitectura | Ensamble: 14 CNN (`base`, `v2`, `unet`) + ridge por píxel |
-| Parámetros / tamaño de los pesos | 4.6 millones de parámetros en total; 18 MB de pesos (`models/`) |
-| Score en el leaderboard público | 0.48453 con el modelo del repositorio (v7); mejor envío del equipo, 0.48502 |
-| Score en tu validación local | Usamos la validación en 3 cortes para comparar variantes, no como score absoluto (ver notebooks) |
-| Tiempo de inferencia (24 horas de pronóstico) y hardware | 1.4 s en una CPU de 2 núcleos, sin GPU |
+| Arquitectura | Ensamble de CNN (`base`, `v2`, `unet`; 7 configuraciones × semillas: 14 redes en la v7, 28 en la versión final) + ridge por píxel; promedio 80/20 y suavizado horario |
+| Parámetros / tamaño de los pesos | v7 (14 redes): 4.6 millones de parámetros, 18 MB de pesos (`models/`). Versión de 28 redes: [PENDIENTE — confirmar al subir los pesos] |
+| Score en el leaderboard público | **0.48507** (versión final de 28 redes; ajustar si cambia al elegir las submissions finales). El modelo publicado en el repositorio (v7, 14 redes) obtiene 0.48453 |
+| Score en tu validación local | [PENDIENTE — pedir a Rodrigo] (score del ensamble en la validación de 3 cortes; ver `train/experimentos_cv.ipynb` y `experimentos_cv2.ipynb`) |
+| Tiempo de inferencia (24 horas de pronóstico) y hardware | v7 (14 redes): 1.4 s en una CPU de 2 núcleos, sin GPU |
 
 ## 2. ¿Para quién es y qué problema le resuelve?
 
@@ -53,5 +59,27 @@ Las apps de clima dan un número por celda de ~10 a 27 km, el mismo para el vall
 - **Sin estaciones en altura:** no podemos validar contra observaciones en los campamentos, y sus coordenadas son aproximadas. La validación fue con los guías, no con sensores.
 - **Fuera del alcance del modelo:** el estado del glaciar (grietas, seracs, caída de hielo), que según los guías es lo que más cambia una ruta antes de entrar.
 - **Próximos pasos:** la cara de subida de cada ruta (el sol directo llega más tarde a las caras oeste y sur), ampliar a la Cordillera Huayhuash, que los guías pidieron, y probar la app con guías durante la temporada 2027.
+
+## 7. Stack y cómo correr la app
+
+| Pieza | Tecnología | Dónde |
+|---|---|---|
+| App | **Streamlit** (Python), desplegada en Streamlit Community Cloud | [misorapp.streamlit.app](https://misorapp.streamlit.app) · `app/app_misor.py` |
+| Landing page | HTML/CSS estático en **Vercel** | [misor-landing.vercel.app](https://misor-landing.vercel.app) · `app/landing/` |
+| Datos en vivo | **API de Open-Meteo**: GFS actual (entrada del modelo) y, aparte, lluvia, nevada, nubes, viento en altura, UV y sol | `app/gfs_forecast.py`, `app/andes.py` |
+| Modelo | PyTorch en CPU, mismos pesos que la submission | `app/modelo_misor.py` + `models/` |
+
+Para correrla en local (Python 3.10 o superior, con internet; sin API keys ni GPU), desde la raíz del repositorio:
+
+```bash
+git clone https://github.com/miguelcast27/misor.git
+cd misor
+python -m venv .venv
+source .venv/bin/activate        # en Windows: .venv\Scripts\Activate.ps1
+pip install -r app/requirements.txt
+streamlit run app/app_misor.py
+```
+
+Se abre en `http://localhost:8501`. Variables de entorno opcionales: `MISOR_FORECAST_HOURS` (120), `MISOR_CACHE_HOURS` (1) y `MISOR_DEMO` (`1` = modo demostración con la data de Kaggle, sin internet). Más detalle en el [README](README.md#correr-la-app-en-local).
 
 **Referencia:** Carhuancho, C., Villanueva, E., Yarlequé, C., Principe, R. E. y Castromonte, M. (2025). *Generating high-resolution climate data in the Andes using artificial intelligence: A lightweight alternative to the WRF model.* Artificial Intelligence in Geosciences, 6, 100143.
