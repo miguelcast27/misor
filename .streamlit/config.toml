@@ -7,7 +7,7 @@ secondaryBackgroundColor = "#ECEFF1"
 textColor = "#17222C"
 borderColor = "#DDE2E7"
 baseRadius = "6px"
-font = "Barlow:https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap"
+font = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap"
 
 [client]
 # Solo el menú del visitante: sin botones de desarrollo en inglés (Deploy)

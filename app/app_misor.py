@@ -178,8 +178,12 @@ act_txt = datetime.fromtimestamp(actualizado, LIMA).strftime("%d/%m %H:%M")
 ficha = [("Tipo", info["tipo"]), ("Dificultad", UI.dificultad_txt(info["dificultad"])), ("Duración", info["dias"]),
          ("Salida típica", info["salida"]), ("Desnivel", f"{UI.mil(puntos[0]['alt'])} a {UI.mil(cima['alt'])} m"),
          ("Pronóstico", act_txt)]
-st.markdown('<div class="ficha-ruta">' + "".join(f"<div><small>{k}</small><b>{v}</b></div>" for k, v in ficha)
-            + f'</div><p class="nota-ruta">{info["nota"]}</p>', unsafe_allow_html=True)
+ICONO_FICHA = {"Tipo": "footprints", "Dificultad": "mountain", "Duración": "clock", "Salida típica": "alarm-clock",
+               "Desnivel": "trending-up", "Pronóstico": "calendar"}
+st.markdown('<div class="card ficha">' + "".join(f'<div><div class="k">{UI.icono(ICONO_FICHA[k])}{k}</div><b>{v}</b></div>'
+                                                 for k, v in ficha)
+            + f'</div><div class="nota-ruta">{UI.icono("lightbulb")}<span>{escape(info["nota"])}</span></div>',
+            unsafe_allow_html=True)
 if aviso:
     st.markdown(UI.nota(f"{aviso[0].upper() + aviso[1:]}." + ("" if demo else f" Pronóstico del {act_txt}.")),
                 unsafe_allow_html=True)
@@ -218,39 +222,44 @@ def fecha_larga(d):
 
 
 def celda_lectura(ic, k, v, s=""):
-    # ic se ignora: el rótulo ya dice qué es; un ícono al lado solo duplicaría la palabra
-    return (f'<div><div class="k">{k}</div><div class="v">{v}</div>'
+    return (f'<div><div class="ico">{UI.icono(ic)}</div><div class="k">{k}</div><div class="v">{v}</div>'
             + (f'<div class="s">{s}</div>' if s else "") + "</div>")
 
 
-# Veredicto: lo único grande de la pantalla. El tamaño y el espacio marcan la jerarquía, no un fondo de color.
+# Veredicto: fecha grande, banner de estado (único bloque con color, el de su severidad), lectura en una tarjeta.
 r_cumbre = mejor["t_rango"]
-lectura = [
+c_sev, t_sev, i_sev = UI.SEV[mejor["estado"]]
+celdas = [
     celda_lectura("wind", "Viento máximo",
                   f'{UI.flecha_viento(mejor["dir_cumbre"])}{mejor["v_max"]:.0f}<small>km/h</small>',
                   f'{A.nivel_viento_txt(mejor["v_max"]).capitalize()}, del {UI.dir_largo(mejor["dir_cumbre"])}'),
-    celda_lectura("thermometer", "Cumbre",
-                  "—" if r_cumbre is None else f'{UI.num(r_cumbre[0])} a {UI.num(r_cumbre[1])}<small>°C</small>',
-                  "rango probable en la jornada"),
-    celda_lectura("snowflake", "Sensación mínima", f'{UI.num(mejor["wc_min"])}<small>°C</small>', "el frío que se siente con el viento"),
-    celda_lectura("mountain-snow", "Nivel de congelamiento", f'{UI.mil(mejor["iso0"])}<small>m</small>',
+    celda_lectura("thermometer", "Sensación mínima", f'{UI.num(mejor["wc_min"])}<small>°C</small>',
+                  "el frío que se siente con el viento"),
+    celda_lectura("mountain-snow", "Congelamiento", f'{UI.mil(mejor["iso0"])}<small>m</small>',
                   "sobre esta altura hace menos de 0 °C"),
 ]
 if pd.notna(mejor.get("pp", np.nan)):
     nv = mejor.get("nieve", 0)
-    lectura.append(celda_lectura("droplets", "Precipitación", f'{mejor["pp"]:.1f}<small>mm</small>',
-                                 f"nieve {nv:.1f} cm" if nv >= 0.1 else "sin nevada"))
-lectura.append(celda_lectura("gauge", "Confianza", mejor["confianza"], "cuánto coinciden las 14 redes del modelo"))
+    celdas.append(celda_lectura("droplet", "Precipitación", f'{mejor["pp"]:.1f}<small>mm</small>',
+                                f"nieve {nv:.1f} cm" if nv >= 0.1 else "sin nevada"))
+celdas.append(celda_lectura("shield-check", "Confianza", mejor["confianza"], "cuánto coinciden las 14 redes del modelo"))
+temp = (f'<div class="temp">{UI.icono_emoji(mejor["icono"])}<div><div class="big">'
+        + ("—" if r_cumbre is None else f'{UI.num(r_cumbre[0])} a {UI.num(r_cumbre[1])} <small>°C</small>')
+        + '</div><div class="s">rango probable en la cumbre</div></div></div>')
+frase = A.frase_dia(mejor)
+if frase.startswith("Ojo con: "):
+    ojo = f'<div class="ojo">{UI.icono("eye")}<div><b>Ojo con:</b> {escape(frase[len("Ojo con: "):])}</div></div>'
+else:
+    ojo = f'<div class="ojo neutro">{UI.icono("circle-check")}<div>{escape(frase)}</div></div>'
 titulo_veredicto = ("Mejor día para la cumbre" if mejor["estado"] != "Malo"
                     else "Ningún día bueno en el pronóstico. El menos desfavorable:")
-slot_veredicto.markdown(f"""<section class="veredicto">
-<div class="lbl">{titulo_veredicto}</div>
-<div class="fecha">{fecha_larga(mejor['fecha']).capitalize()}</div>
-<div class="estado">{UI.sev(mejor['estado'], A.FRASE[mejor['estado']])}</div>
-<div class="ventana"><span><b>{A.txt_ventana(mejor['ventana']).capitalize()}</b>
-(salida {j0:02d}:00, regreso {j1:02d}:00)</span></div>
-<div class="lectura">{''.join(lectura)}</div>
-<p class="motivos">{A.frase_dia(mejor)}</p></section>""", unsafe_allow_html=True)
+slot_veredicto.markdown(f"""<section>
+<div class="v-lbl">{UI.icono('calendar')}{titulo_veredicto}</div>
+<div class="v-fecha">{fecha_larga(mejor['fecha']).capitalize()}</div>
+<div class="banner" style="--c:{c_sev};--t:{t_sev}">{UI.icono(i_sev)}<div><b>{A.FRASE[mejor['estado']]}</b>
+<span>{escape(A.txt_ventana(mejor['ventana']).capitalize())} (salida {j0:02d}:00, regreso {j1:02d}:00)</span></div></div>
+<div class="card lect n{len(celdas)}">{temp}{''.join(celdas)}</div>
+{ojo}</section>""", unsafe_allow_html=True)
 
 
 # ------------------------------------------------------------------ Plan B: otra ruta que ese día se vea mejor
@@ -292,57 +301,88 @@ if mejor["estado"] != "Bueno":
                              unsafe_allow_html=True)
 
 # Días como tabla de instrumento: una fila por día, columnas comparables de un vistazo.
+# Jerarquía por columna: un dato principal (.p, grande) y su contexto (.s, pequeño y gris) para escanear en vertical.
 hay_pp = "pp" in dias.columns and dias["pp"].notna().any()
-filas_dias = []
-for k, f in dias.iterrows():
-    avisos = []
+
+
+def avisos_dia(f):
+    """Avisos de un día (mismo criterio y textos de antes; solo cambia dónde se muestran)."""
+    av = []
     if pd.notna(f.get("pp", np.nan)) and f.get("pp_tarde", 0) >= 2:
-        avisos.append(("cloud-rain", "Lluvia en la tarde: baja temprano"))
+        av.append(("cloud-rain", "Lluvia en la tarde: baja temprano"))
     if f.get("ventisca"):
-        avisos.append(("wind", "Posible ventisca: la ruta puede no verse"))
+        av.append(("wind", "Posible ventisca: la ruta puede no verse"))
     if f.get("baja_vis"):
-        avisos.append(("eye-off", "Baja visibilidad: la ruta puede no distinguirse"))
+        av.append(("eye-off", "Baja visibilidad: la ruta puede no distinguirse"))
     if isinstance(f.get("humedad_campo"), dict):
-        avisos.append(("cloud-fog", f"Noche húmeda en {f['humedad_campo']['campo']}: neblina o escarcha"))
+        av.append(("cloud-fog", f"Noche húmeda en {f['humedad_campo']['campo']}: neblina o escarcha"))
     if isinstance(f.get("noche_templada"), dict):
-        avisos.append(("thermometer-sun", f"Noche templada en {f['noche_templada']['campo']}: nieve blanda"))
+        av.append(("thermometer-sun", f"Noche templada en {f['noche_templada']['campo']}: nieve blanda"))
+    return av
+
+
+# Los avisos que se repiten en más de 3 días (o en todos, si hay pocos días) suben a una franja común al pie de la
+# tabla, con los días en que aplican; en cada fila queda solo lo propio de ese día. Ninguna alerta se pierde.
+avisos_por_dia = {k: avisos_dia(f) for k, f in dias.iterrows()}
+conteo = {}
+for k, av in avisos_por_dia.items():
+    for ic, t in av:
+        conteo.setdefault((ic, t), []).append(k)
+n_dias = len(dias)
+comunes = {a: ks for a, ks in conteo.items() if len(ks) > 3 or (n_dias >= 2 and len(ks) == n_dias)}
+
+def dato(ic_html, valor, unidad, contexto):
+    """Bloque compacto: ícono + valor + unidad en una línea, contexto debajo en gris."""
+    return (f"<div class='dato'><div class='val'>{ic_html}<b>{valor}</b><small>{unidad}</small></div>"
+            f"<span class='s'>{contexto}</span></div>")
+
+
+tarjetas = []
+for k, f in dias.iterrows():
+    propios = [a for a in avisos_por_dia[k] if a not in comunes]
     r = f["t_rango"]
-    precip = ""
+    datos = [
+        dato(UI.flecha_viento(f["dir_cumbre"]), f"{f['v_max']:.0f}", "km/h",
+             f"{A.nivel_viento_txt(f['v_max'])}, del {UI.dir_largo(f['dir_cumbre'])}"),
+        dato(UI.icono("thermometer"), "—" if r is None else f"{UI.num(r[0])} a {UI.num(r[1])}", "°C",
+             f"sensación mín. {UI.num(f['wc_min'])} °C"),
+        dato(UI.icono("mountain-snow"), UI.mil(f["iso0"]), "m", "nivel de 0 °C"),
+    ]
     if hay_pp:
         if pd.notna(f.get("pp", np.nan)):
             nv = f.get("nieve", 0)
-            precip = (f"<td class='n'><span class='g'>{f['pp']:.1f}</span> mm<span class='s'>"
-                      + (f"nieve {nv:.1f} cm, " if nv >= 0.1 else "") + f"nubes {f['nubes']:.0f} %</span></td>")
+            datos.append(dato(UI.icono("droplet"), f"{f['pp']:.1f}", "mm",
+                              (f"nieve {nv:.1f} cm, " if nv >= 0.1 else "") + f"nubes {f['nubes']:.0f} %"))
         else:
-            precip = "<td class='n'>—</td>"
-    filas_dias.append(
-        f"<tr class='{'mejor' if k == ib else ''}'>"
-        f"<td class='dia'><div class='dia-fila'><span class='cielo'>{UI.icono_emoji(f['icono'])}</span><div>"
-        f"<b>{fecha_larga(f['fecha']).capitalize()}</b>"
-        + ("<span class='marca-mejor'>Mejor día</span>" if k == ib else "") + "</div></div></td>"
-        f"<td class='cond'>{UI.sev(f['estado'], A.FRASE[f['estado']])}<span class='s'>Confianza {f['confianza'].lower()}</span></td>"
-        f"<td class='ventana'>{escape(A.txt_ventana(f['ventana']).capitalize())}</td>"
-        f"<td class='n'><span class='viento'>{UI.flecha_viento(f['dir_cumbre'])}<span class='g' style='color:{UI.TINTA}'>"
-        f"{f['v_max']:.0f}</span></span> km/h<span class='s'>{A.nivel_viento_txt(f['v_max'])}, del {UI.dir_largo(f['dir_cumbre'])}</span></td>"
-        f"<td class='n'><span class='g'>{'—' if r is None else f'{UI.num(r[0])} a {UI.num(r[1])}°'}</span>"
-        f"<span class='s'>sensación mín. {UI.num(f['wc_min'])}°</span></td>"
-        f"<td class='n'>{UI.mil(f['iso0'])} m</td>{precip}"
-        "</tr>")
-    if avisos:   # los avisos van en una sub-fila de ancho completo: siempre visibles, sin estirar la fila
-        cls = "sub mejor" if k == ib else "sub"
-        filas_dias[-1] = filas_dias[-1].replace("<tr class='", "<tr class='con-sub ", 1)
-        filas_dias.append(f"<tr class='{cls}'><td></td><td colspan='{6 + hay_pp}'><div class='avisos'>"
-                          + "".join(f"<span>{UI.icono(i)}{escape(t)}</span>" for i, t in avisos) + "</div></td></tr>")
-cab_dias = ["Día", "Condición", "Ventana de buen tiempo", "Viento máx.", "Cumbre",
-            "Congelamiento"] + (["Precipitación"] if hay_pp else [])
-st.markdown(f"<h3 class='h-seccion'>Próximos días</h3><div class='tabla'><table class='dias'><thead><tr>"
-            + "".join(f"<th>{c}</th>" for c in cab_dias) + f"</tr></thead><tbody>{''.join(filas_dias)}</tbody>"
-            "</table></div><p class='leyenda'>Cada día mira solo la jornada de cumbre (de la salida al regreso, "
+            datos.append(dato(UI.icono("droplet"), "—", "", "sin datos"))
+    avisos_html = ("<div class='d-avisos'>" + "".join(f"<span>{UI.icono(i)}{escape(t)}</span>" for i, t in propios)
+                   + "</div>") if propios else ""
+    tarjetas.append(
+        f"<article class='card dcard{' mejor' if k == ib else ''}'><div class='d-head'>"
+        f"<div class='d-cielo'>{UI.icono_emoji(f['icono'])}</div>"
+        f"<div class='d-dia'><b>{U.DIAS_L[f['fecha'].weekday()].capitalize()}</b><span>{f['fecha']:%d/%m}</span>"
+        + ("<span class='tag-mejor'>Mejor día</span>" if k == ib else "") + "</div>"
+        f"<div class='d-estado'>{UI.badge(f['estado'], A.FRASE[f['estado']])}"
+        f"<span class='s'>Confianza {f['confianza'].lower()}</span></div>"
+        f"<div class='d-ventana'>{escape(A.txt_ventana(f['ventana']).capitalize())}</div></div>"
+        f"<div class='d-datos{'' if hay_pp else ' d3'}'>{''.join(datos)}</div>{avisos_html}</article>")
+
+franja = ""
+if comunes:
+    def dias_txt(ks):
+        return "todos los días" if len(ks) == n_dias else ", ".join(
+            U.DIAS[dias.loc[x, "fecha"].weekday()] + f" {dias.loc[x, 'fecha']:%d}" for x in ks)
+    franja = ("<div class='franja'><span class='t'>Avisos de la semana</span>"
+              + "".join(f"<span class='a'>{UI.icono(ic)}<span>{escape(t)}<span class='d'> · {dias_txt(ks)}</span>"
+                        f"</span></span>" for (ic, t), ks in comunes.items()) + "</div>")
+
+st.markdown(f"<div class='sec-h'><h3>{UI.icono('cloud-sun')}Próximos días</h3>"
+            f"<span class='pill'>{UI.icono('info')}Pronóstico referencial</span></div>"
+            f"<div class='dias'>{''.join(tarjetas)}</div>{franja}"
+            "<p class='leyenda'>Cada día mira solo la jornada de cumbre (de la salida al regreso, "
             f"{j0:02d}–{j1:02d} h) y el punto más exigente de la ruta. <b>Ventana de buen tiempo</b>: horas seguidas sin "
             "viento fuerte, nieve, lluvia ni nubes cerradas. <b>Congelamiento</b>: altura sobre la que hace menos de "
-            "0 °C.</p>"
-            "<p class='pista-movil'>Desliza la tabla hacia los lados para ver todas las columnas.</p>",
-            unsafe_allow_html=True)
+            "0 °C.</p>", unsafe_allow_html=True)
 
 
 # ------------------------------------------------------------------ tabla por altitud (para la ficha y la pestaña)
@@ -440,11 +480,11 @@ with tab_alt:
             c = A.cielo_tramo(ex.iloc[np.where(mascara_tramo(fecha, a, b))[0]])
             celdas.append("<td class='n'>—</td>" if c is None else
                           f"<td><span class='viento'>{UI.icono_emoji(c[0])}<span>{escape(c[1])}</span></span></td>")
-        html.append("<tr><td><b>Cielo en la cumbre</b><span class='s'>Open-Meteo</span></td>" + "".join(celdas) + "</tr>")
+        html.append("<tr><td><span class='p'>Cielo en la cumbre</span><span class='s'>Open-Meteo</span></td>" + "".join(celdas) + "</tr>")
     for f, p in zip(filas, reversed(puntos)):
         hielo = (f" <span style='color:{UI.GRAFITO}'>{UI.icono('snowflake', 'sobre el nivel de congelamiento')}</span>"
                  if p["alt"] >= iso_dia else "")
-        html.append(f"<tr><td><b>{escape(p['nombre'])}</b>{hielo}<span class='s num'>{mil(p['alt'])} m</span></td>")
+        html.append(f"<tr><td><span class='p'>{escape(p['nombre'])}</span>{hielo}<span class='s num'>{mil(p['alt'])} m</span></td>")
         for n, *_ in TRAMOS:
             v = f[n]
             if v is None:
@@ -456,7 +496,7 @@ with tab_alt:
                 c_v, i_v = UI.OCRE, UI.icono("triangle-alert", "viento para ir con cuidado")
             else:
                 c_v, i_v = UI.GRAFITO, ""
-            html.append(f"<td class='n'><span class='g'>{UI.num(v[0])} a {UI.num(v[4])}°</span>"
+            html.append(f"<td class='n'><span class='p'>{UI.num(v[0])} a {UI.num(v[4])} °C</span>"
                         f"<span class='s'>sensación mín. {UI.num(v[1])}°</span>"
                         f"<span class='viento' style='color:{c_v}'>{i_v}{UI.flecha_viento(v[3])}{v[2]:.0f} km/h del {UI.dir_largo(v[3])}</span></td>")
         html.append("</tr>")
@@ -524,7 +564,7 @@ with tab_hora:
     for p in puntos:
         f3.add_hline(y=p["alt"], line=dict(color=UI.REGLA, width=1),
                      annotation_text=p["nombre"], annotation_position="right", annotation_font_size=10)
-    f3.update_layout(title="Nivel de congelamiento (0 °C) frente a la altura de tus campos (m)", height=320, hovermode="x unified",
+    f3.update_layout(title="Congelamiento y altura de tus campos (m)", height=320, hovermode="x unified",
                      margin=dict(l=10, r=80, t=60, b=10), legend=dict(orientation="h", y=-0.25))
     f3.update_xaxes(**HORA_EJE)
     b.plotly_chart(f3, width="stretch")
