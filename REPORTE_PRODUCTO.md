@@ -26,7 +26,7 @@ Con esta validación, la receta de la v7 (las 7 configuraciones con 2 semillas +
 | Parámetros / tamaño de los pesos | v7 (14 redes): 4.6 millones de parámetros, 18 MB de pesos (`models/`). Versión de 28 redes: [PENDIENTE — confirmar al subir los pesos] |
 | Score en el leaderboard público | **0.48507** (versión final de 28 redes; ajustar si cambia al elegir las submissions finales). El modelo publicado en el repositorio (v7, 14 redes) obtiene 0.48453 |
 | Score en tu validación local | 0.3806 en promedio de los 3 cortes (0.3522 / 0.4119 / 0.3777) con la receta de la v7 (7 configuraciones × 2 semillas + 20 % ridge). Sale más bajo que en Kaggle porque en cada corte se entrena con menos datos (ver nota arriba) |
-| Tiempo de inferencia (24 horas de pronóstico) y hardware | v7 (14 redes): 1.4 s en una CPU de 2 núcleos, sin GPU |
+| Tiempo de inferencia (24 horas de pronóstico) y hardware | v7 (14 redes): ~5 s en la CPU de una laptop, sin GPU (1.4 s en un servidor con 2 núcleos) |
 
 ## 2. ¿Para quién es y qué problema le resuelve?
 
