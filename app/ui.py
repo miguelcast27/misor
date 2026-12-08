@@ -222,7 +222,8 @@ CSS = """
 .stApp { color: var(--tinta); }
 .stApp [data-testid="stMarkdownContainer"] p { font-size: 16px; line-height: 1.55; }
 .block-container { padding-top: 3rem; padding-bottom: 3rem; max-width: 1200px; }
-[data-testid="stCaptionContainer"], .stCaption { color: var(--grafito) !important; font-size: 14px !important; }
+[data-testid="stCaptionContainer"], .stCaption { color: var(--grafito) !important; font-size: 14px !important;
+  opacity: 1 !important; }   /* Streamlit le pone opacity .6 y el gris cae bajo AA */
 [data-testid="stMetricValue"] { font-variant-numeric: tabular-nums; font-weight: 600; }
 .ic { width: 1.1em; height: 1.1em; vertical-align: -0.18em; flex: none; }
 .flecha { display: inline-flex; color: var(--grafito); }
@@ -246,10 +247,19 @@ CSS = """
 [data-testid="stExpander"] summary { min-height: 44px; }
 [data-testid="stExpander"] summary p { font-weight: 600; }
 .stTabs [role="tablist"] { gap: 24px; overflow-x: auto; scrollbar-width: none; }
-.stTabs [data-testid="stTab"] { padding: 8px 4px; min-height: 44px; min-width: 44px; justify-content: center; }
-.stTabs [data-testid="stTab"] p { font-size: 16px; font-weight: 600; }
+.stTabs [data-testid="stTab"] { padding: 8px 4px; min-height: 44px; min-width: 44px; justify-content: center;
+  flex: 0 0 auto; }   /* nunca más angostas que su texto: así no se montan */
+.stTabs [data-testid="stTab"] p { font-size: 16px; font-weight: 600; white-space: nowrap; }
 .stTabs [data-testid="stTab"][aria-selected="false"] p { color: var(--grafito); font-weight: 500; }
 .stTabs [role="tabpanel"] { padding-top: 16px; }
+.stApp [data-testid="stMarkdownContainer"] h4.graf-t { font: 600 16px/1.35 var(--f) !important; margin: 20px 0 4px;
+  padding: 0; color: var(--tinta); letter-spacing: 0; }
+
+/* Botones: el texto se parte en varias líneas antes que salirse (letra grande del sistema, pantallas angostas) */
+.stButton button p, .stDownloadButton button p, .stLinkButton a p, [data-testid="stPopoverButton"] p {
+  white-space: normal !important; text-align: center; overflow-wrap: anywhere; }
+.stButton button, .stDownloadButton button, .stLinkButton a { height: auto !important; padding-top: 8px !important;
+  padding-bottom: 8px !important; }
 
 /* ---------- Tarjeta base ---------- */
 .card { background: var(--sup); border: 1px solid var(--regla); border-radius: var(--r); box-shadow: var(--sombra); }
@@ -293,9 +303,10 @@ CSS = """
 
 /* ---------- Ficha de la ruta ---------- */
 .ficha { display: grid; grid-template-columns: repeat(6, 1fr); padding: 16px 4px; margin-bottom: 12px; }
-.ficha > div { padding: 0 16px; }
+.ficha > div { padding: 0 16px; min-width: 0; }
+.ficha b { overflow-wrap: anywhere; }
 .ficha > div + div { border-left: 1px solid var(--regla); }
-.ficha .k { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--grafito); }
+.ficha .k { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; color: var(--grafito); }
 .ficha .k .ic { width: 20px; height: 20px; }
 .ficha b { display: block; margin-top: 6px; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .nota-ruta { display: flex; gap: 12px; align-items: center; padding: 12px 20px; border-radius: var(--r);
@@ -413,6 +424,8 @@ CSS = """
   .ficha > div:nth-child(n) { border-left: 0; }
   .ficha > div:nth-child(2n) { border-left: 1px solid var(--regla); }
   .sec-h h3 { font-size: 22px; }
+  .badge { white-space: normal; }
+  .ficha > div { padding: 0 12px; }
   .dcard, .dcard.mejor { padding: 14px 16px; }
   .dcard.mejor { padding-left: 13px; }
   .d-head { grid-template-columns: 32px minmax(0, 1fr); grid-template-areas: "c d" "c e" "w w"; gap: 8px 12px; }
@@ -421,8 +434,18 @@ CSS = """
   .dato:nth-child(n) { border-left: 0; padding-left: 0; }
   .dato:nth-child(2n) { border-left: 1px solid var(--regla); padding-left: 14px; }
   .pista-movil { display: block; }
-  .stTabs [role="tablist"] { gap: 16px; }
-  .stTabs [data-testid="stTab"] p { font-size: 15px; white-space: nowrap; }
+  /* Pestañas como 2×2 botones segmentados: las cuatro visibles, sin scroll oculto ni textos montados */
+  .stTabs [role="tablist"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+    overflow: visible; }
+  .stTabs [data-testid="stTab"] { min-height: 48px; padding: 8px 12px; border: 1px solid var(--regla);
+    border-radius: var(--r-ctl); background: var(--sup); }
+  .stTabs [data-testid="stTab"][aria-selected="true"] { background: var(--acento-suave); border-color: var(--acento); }
+  .stTabs [data-testid="stTab"][aria-selected="true"] p { color: var(--acento); }
+  .stTabs [data-testid="stTab"] p { font-size: 15px; white-space: normal; text-align: center; line-height: 1.25; }
+  .stTabs .react-aria-SelectionIndicator { display: none; }
+  /* La barra flotante de Streamlit (pantalla completa) tapa títulos en pantallas angostas */
+  [data-testid="stElementToolbar"] { display: none !important; }
+  .stApp [data-testid="stMarkdownContainer"] h4.graf-t { font-size: 15px !important; }
 }
 @media (prefers-reduced-motion: reduce) {
   .dcard, .dcard:hover { transition: none; transform: none; }

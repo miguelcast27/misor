@@ -53,6 +53,15 @@ pio.templates["misor_fijo"] = go.layout.Template(layout=dict(
     paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#FFFFFF"))
 pio.templates.default = "plotly_white+misor_fijo"
 HORA_EJE = dict(tickformat="%H:%M", hoverformat="%H:%M")
+SIN_BARRA = {"displayModeBar": False, "responsive": True}
+
+
+def grafico(fig, titulo=None, cont=None):
+    """Dibuja un gráfico con el título como encabezado HTML: en Plotly el título no se parte y en móvil se corta."""
+    cont = cont or st
+    if titulo:
+        cont.markdown(f"<h4 class='graf-t'>{titulo}</h4>", unsafe_allow_html=True)
+    cont.plotly_chart(fig, width="stretch", config=SIN_BARRA)
 
 st.set_page_config(page_title="MISOR Andes · Pronóstico de montaña", page_icon="🏔️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -103,7 +112,7 @@ st.markdown(f'<div class="marca">{UI.MARCA}<div><b>MISOR Andes</b>'
 
 c_ruta, c_ajustes = st.columns([3, 1], vertical_alignment="bottom")
 ruta = c_ruta.selectbox("¿A dónde vas?", list(A.RUTAS), index=2,
-                        format_func=lambda r: f"{r} · {A.RUTAS[r]['tipo']} {UI.dificultad_txt(A.RUTAS[r]['dificultad'])}")
+                        format_func=lambda r: f"{r} · {A.RUTAS[r]['tipo']}")
 info = A.RUTAS[ruta]
 UM = A.umbrales_ruta(ruta)
 
@@ -531,10 +540,10 @@ with tab_hora:
                  annotation_text="con cuidado", annotation_position="bottom right")
     f1.add_vrect(x0=hx[0].replace(hour=j0), x1=hx[0].replace(hour=j1), fillcolor=UI.ACENTO, opacity=0.06,
                  line_width=0, annotation_text="jornada", annotation_position="top left")
-    f1.update_layout(title="Sensación térmica por punto de la ruta (°C)", height=340, hovermode="x unified",
-                     margin=dict(l=10, r=10, t=60, b=10), legend=dict(orientation="h", y=-0.2))
+    f1.update_layout(height=340, hovermode="x unified",
+                     margin=dict(l=10, r=10, t=10, b=10), legend=dict(orientation="h", y=-0.2))
     f1.update_xaxes(**HORA_EJE)
-    st.plotly_chart(f1, width="stretch")
+    grafico(f1, "Sensación térmica por punto de la ruta (°C)")
 
     a, b = st.columns(2)
     f2 = go.Figure()
@@ -551,10 +560,10 @@ with tab_hora:
                  annotation_font=dict(color=UI.ROJO, size=12),
                  line_width=0)
     f2.update_yaxes(range=[0, max(UM["v_malo"] + 15, float(np.nanmax(cima["v"][m])) + 10)])
-    f2.update_layout(title="Viento (km/h)", height=320, hovermode="x unified", margin=dict(l=10, r=10, t=60, b=10),
+    f2.update_layout(height=320, hovermode="x unified", margin=dict(l=10, r=10, t=10, b=10),
                      legend=dict(orientation="h", y=-0.25))
     f2.update_xaxes(**HORA_EJE)
-    a.plotly_chart(f2, width="stretch")
+    grafico(f2, "Viento (km/h)", a)
 
     f3 = go.Figure()
     f3.add_trace(go.Scatter(x=hx, y=iso0[m], name="Nivel de congelamiento · MISOR", line=dict(color=P_, width=3)))
@@ -563,11 +572,12 @@ with tab_hora:
                                 line=dict(color=UI.NIEBLA, dash="dot")))
     for p in puntos:
         f3.add_hline(y=p["alt"], line=dict(color=UI.REGLA, width=1),
-                     annotation_text=p["nombre"], annotation_position="right", annotation_font_size=10)
-    f3.update_layout(title="Congelamiento y altura de tus campos (m)", height=320, hovermode="x unified",
-                     margin=dict(l=10, r=80, t=60, b=10), legend=dict(orientation="h", y=-0.25))
+                     annotation_text=p["nombre"], annotation_position="top right", annotation_font_size=11,
+                     annotation_font_color=UI.GRAFITO)
+    f3.update_layout(height=320, hovermode="x unified",
+                     margin=dict(l=10, r=10, t=10, b=10), legend=dict(orientation="h", y=-0.25))
     f3.update_xaxes(**HORA_EJE)
-    b.plotly_chart(f3, width="stretch")
+    grafico(f3, "Congelamiento y altura de tus campos (m)", b)
     st.caption("Si el nivel de congelamiento pasa por encima de tus campos, la nieve se ablanda y aumenta el riesgo de "
                "caída de rocas, hielo y avalanchas: conviene salir más temprano.")
 
@@ -578,11 +588,12 @@ with tab_hora:
         f4.add_trace(go.Bar(x=hx, y=e["nieve"], name="Nevada (cm/h)", marker_color="#A9C7D6"))
         f4.add_trace(go.Scatter(x=hx, y=e["nubes"], name="Nubosidad (%)", yaxis="y2",
                                 line=dict(color=UI.NIEBLA)))
-        f4.update_layout(title="Precipitación y nubes en la cumbre (Open-Meteo)", barmode="stack", height=300,
-                         hovermode="x unified", margin=dict(l=10, r=10, t=60, b=10), legend=dict(orientation="h", y=-0.25),
-                         yaxis2=dict(overlaying="y", side="right", range=[0, 100], showgrid=False))
+        f4.update_layout(barmode="stack", height=300,
+                         hovermode="x unified", margin=dict(l=10, r=10, t=10, b=10), legend=dict(orientation="h", y=-0.25),
+                         yaxis2=dict(overlaying="y", side="right", range=[0, 100], dtick=25, ticksuffix=" %",
+                                     showgrid=False, fixedrange=True))
         f4.update_xaxes(**HORA_EJE)
-        st.plotly_chart(f4, width="stretch")
+        grafico(f4, "Precipitación y nubes en la cumbre (Open-Meteo)")
     elif demo:
         st.caption("La precipitación, las nubes y el viento en altura solo están disponibles con el pronóstico en vivo.")
 
@@ -610,7 +621,8 @@ with tab_mapa:
                                zsmooth="best", hoverinfo="skip"))
     fig.add_trace(go.Heatmap(z=Z[i0:i1, j0m:j1m], x=lo, y=la, colorscale=esc, zsmooth="best", opacity=0.8,
                              zmid=0 if var == "Temperatura" else None,
-                             colorbar=dict(title=uni, thickness=12), customdata=dem[i0:i1, j0m:j1m],
+                             colorbar=dict(title=dict(text=uni, side="right"), thickness=10, orientation="h", y=-0.08, yanchor="top",
+                                           len=0.9), customdata=dem[i0:i1, j0m:j1m],
                              hovertemplate="%{z:.0f} " + uni + "<br>altura del terreno %{customdata:.0f} m<extra></extra>"))
     fig.add_trace(go.Contour(z=dem[i0:i1, j0m:j1m], x=lo, y=la, showscale=False, hoverinfo="skip",
                              contours=dict(start=5000, end=5000, coloring="none"),
@@ -623,10 +635,11 @@ with tab_mapa:
                              hovertext=[f"{p['nombre']} ({p['alt']} m)<br>{p['t'][k]:.0f} °C · sensación "
                                         f"{p['wc'][k]:.0f} °C · viento {p['v'][k]:.0f} km/h" for p in puntos],
                              hovertemplate="%{hovertext}<extra></extra>"))
-    fig.update_layout(height=560, margin=dict(l=0, r=0, t=10, b=0), showlegend=False)
-    fig.update_yaxes(scaleanchor="x", scaleratio=1, range=[la.min(), la.max()], constrain="domain", title=None)
+    fig.update_layout(height=560, margin=dict(l=0, r=0, t=10, b=50), showlegend=False)
+    fig.update_yaxes(scaleanchor="x", scaleratio=1, range=[la.min(), la.max()], constrain="domain",
+                     constraintoward="top", title=None)
     fig.update_xaxes(range=[lo.min(), lo.max()], constrain="domain", title=None)
-    st.plotly_chart(fig, width="stretch")
+    grafico(fig)
     st.caption("Mapa a 3 km con relieve sombreado. La línea punteada blanca marca los 5 000 m del terreno.")
 
 with tab_info:
