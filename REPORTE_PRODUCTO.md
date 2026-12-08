@@ -18,12 +18,14 @@ Un **ensamble de redes convolucionales** (7 configuraciones × varias semillas) 
 
 Validamos con **3 cortes temporales** (segunda quincena de mayo, primera y segunda de junio), entrenando siempre solo con la data anterior a cada corte, como pasa con el test real, y con 2 semillas por prueba. Una idea entraba solo si subía el promedio sin empeorar ningún corte (`train/experimentos_cv.ipynb` y `experimentos_cv2.ipynb`).
 
+Con esta validación, la receta de la v7 (las 7 configuraciones con 2 semillas + 20 % ridge) obtuvo 0.3806 de promedio y 0.3522 en el peor corte; por variable, RH 0.561, T 0.506, U 0.258 y V 0.198. La mejor red sola llegó a 0.3535 y el ridge a 0.2863, así que el ensamble suma ~0.03. El score local es más bajo que el del leaderboard (0.48453) porque cada corte entrena solo con la data anterior (hasta 2 meses menos) y se compara contra una climatología calculada con menos días. Por eso lo usamos para comparar variantes entre sí y no como estimación del leaderboard. El suavizado horario y la versión de 4 semillas no entran en esta validación.
+
 | | |
 |---|---|
 | Arquitectura | Ensamble de CNN (`base`, `v2`, `unet`; 7 configuraciones × semillas: 14 redes en la v7, 28 en la versión final) + ridge por píxel; promedio 80/20 y suavizado horario |
 | Parámetros / tamaño de los pesos | v7 (14 redes): 4.6 millones de parámetros, 18 MB de pesos (`models/`). Versión de 28 redes: [PENDIENTE — confirmar al subir los pesos] |
 | Score en el leaderboard público | **0.48507** (versión final de 28 redes; ajustar si cambia al elegir las submissions finales). El modelo publicado en el repositorio (v7, 14 redes) obtiene 0.48453 |
-| Score en tu validación local | [PENDIENTE — pedir a Rodrigo] (score del ensamble en la validación de 3 cortes; ver `train/experimentos_cv.ipynb` y `experimentos_cv2.ipynb`) |
+| Score en tu validación local | 0.3806 en promedio de los 3 cortes (0.3522 / 0.4119 / 0.3777) con la receta de la v7 (7 configuraciones × 2 semillas + 20 % ridge). Sale más bajo que en Kaggle porque en cada corte se entrena con menos datos (ver nota arriba) |
 | Tiempo de inferencia (24 horas de pronóstico) y hardware | v7 (14 redes): 1.4 s en una CPU de 2 núcleos, sin GPU |
 
 ## 2. ¿Para quién es y qué problema le resuelve?
