@@ -14,19 +14,19 @@
 
 ## 1. ¿Qué modelo o arquitectura usaron?
 
-Un **ensamble de redes convolucionales** (7 configuraciones × varias semillas) más un **modelo lineal (ridge) por píxel**. La versión final pasa de **14 redes** (7 × 2 semillas, la v7 que está publicada en `models/` y usa la app) a **28 redes** (7 × 4 semillas). Cada red toma varias horas del GFS alrededor de la hora a predecir (de t−2 a t, de t−2 a t+2 o de t−6 a t+6), normalizadas, más la hora del día; codifica el GFS a 27 km, lo interpola a la grilla de 3 km y lo combina con el relieve (DEM) y un mapa estático aprendido. Predice la **anomalía** respecto de la climatología de esa hora. Usamos tres arquitecturas: `base` (CNN del starter), `v2` (encoder más profundo con bloques residuales dilatados a 3 km) y `unet` (U-Net a tres escalas), con variantes de más peso a los últimos 30 días, promedio exponencial de pesos (EMA) y climatología reciente. El ensamble final es **80 % el promedio simple de las redes + 20 % ridge**, con **suavizado horario** (cada hora se mezcla con sus vecinas) y la humedad recortada a 0–100 %. La pérdida es la propia métrica del leaderboard (RMSE sobre el RMSE de la climatología, promediado por variable).
+Un **ensamble de 14 redes convolucionales** (7 configuraciones × 2 semillas) más un **modelo lineal (ridge) por píxel**: la v7, que es nuestra submission final, está publicada en `models/` y es la que usa la app. Cada red toma varias horas del GFS alrededor de la hora a predecir (de t−2 a t, de t−2 a t+2 o de t−6 a t+6), normalizadas, más la hora del día; codifica el GFS a 27 km, lo interpola a la grilla de 3 km y lo combina con el relieve (DEM) y un mapa estático aprendido. Predice la **anomalía** respecto de la climatología de esa hora. Usamos tres arquitecturas: `base` (CNN del starter), `v2` (encoder más profundo con bloques residuales dilatados a 3 km) y `unet` (U-Net a tres escalas), con variantes de más peso a los últimos 30 días, promedio exponencial de pesos (EMA) y climatología reciente. El ensamble final es **80 % el promedio simple de las redes + 20 % ridge**, con **suavizado horario** (cada hora se mezcla con sus vecinas) y la humedad recortada a 0–100 %. La pérdida es la propia métrica del leaderboard (RMSE sobre el RMSE de la climatología, promediado por variable).
 
 Validamos con **3 cortes temporales** (segunda quincena de mayo, primera y segunda de junio), entrenando siempre solo con la data anterior a cada corte, como pasa con el test real, y con 2 semillas por prueba. Una idea entraba solo si subía el promedio sin empeorar ningún corte (`train/experimentos_cv.ipynb` y `experimentos_cv2.ipynb`).
 
-Con esta validación, la receta de la v7 (las 7 configuraciones con 2 semillas + 20 % ridge) obtuvo 0.3806 de promedio y 0.3522 en el peor corte; por variable, RH 0.561, T 0.506, U 0.258 y V 0.198. La mejor red sola llegó a 0.3535 y el ridge a 0.2863, así que el ensamble suma ~0.03. El score local es más bajo que el del leaderboard (0.48453) porque cada corte entrena solo con la data anterior (hasta 2 meses menos) y se compara contra una climatología calculada con menos días. Por eso lo usamos para comparar variantes entre sí y no como estimación del leaderboard. El suavizado horario y la versión de 4 semillas no entran en esta validación.
+Con esta validación, la receta de la v7 (las 7 configuraciones con 2 semillas + 20 % ridge) obtuvo 0.3806 de promedio y 0.3522 en el peor corte; por variable, RH 0.561, T 0.506, U 0.258 y V 0.198. La mejor red sola llegó a 0.3535 y el ridge a 0.2863, así que el ensamble suma ~0.03. El score local es más bajo que el del leaderboard (0.48453) porque cada corte entrena solo con la data anterior (hasta 2 meses menos) y se compara contra una climatología calculada con menos días. Por eso lo usamos para comparar variantes entre sí y no como estimación del leaderboard. El suavizado horario no entra en esta validación. Las tablas completas quedan impresas en `train/experimentos_cv2.ipynb`.
 
 | | |
 |---|---|
-| Arquitectura | Ensamble de CNN (`base`, `v2`, `unet`; 7 configuraciones × semillas: 14 redes en la v7, 28 en la versión final) + ridge por píxel; promedio 80/20 y suavizado horario |
-| Parámetros / tamaño de los pesos | v7 (14 redes): 4.6 millones de parámetros, 18 MB de pesos (`models/`). Versión de 28 redes: [PENDIENTE — confirmar al subir los pesos] |
-| Score en el leaderboard público | **0.48507** (versión final de 28 redes; ajustar si cambia al elegir las submissions finales). El modelo publicado en el repositorio (v7, 14 redes) obtiene 0.48453 |
+| Arquitectura | Ensamble de 14 CNN (`base`, `v2`, `unet`; 7 configuraciones × 2 semillas) + ridge por píxel; promedio 80/20 y suavizado horario |
+| Parámetros / tamaño de los pesos | 4.6 millones de parámetros en total; 18 MB de pesos (`models/`) |
+| Score en el leaderboard público | **0.48453** (v7, submission final; los mismos pesos y la misma receta de `models/` que usa la app) |
 | Score en tu validación local | 0.3806 en promedio de los 3 cortes (0.3522 / 0.4119 / 0.3777) con la receta de la v7 (7 configuraciones × 2 semillas + 20 % ridge). Sale más bajo que en Kaggle porque en cada corte se entrena con menos datos (ver nota arriba) |
-| Tiempo de inferencia (24 horas de pronóstico) y hardware | v7 (14 redes): ~5 s en la CPU de una laptop, sin GPU (1.4 s en un servidor con 2 núcleos) |
+| Tiempo de inferencia (24 horas de pronóstico) y hardware | ~5 s en la CPU de una laptop, sin GPU (1.4 s en un servidor con 2 núcleos) |
 
 ## 2. ¿Para quién es y qué problema le resuelve?
 
@@ -45,7 +45,7 @@ Las apps de clima dan un número por celda de ~10 a 27 km, el mismo para el vall
 - **Decide, no solo muestra:** semáforo por día que mira solo la jornada de cumbre y el punto más exigente de la ruta, con la ventana de buen tiempo en horas exactas ("buen tiempo de 01:00 a 09:00; después nieve").
 - **Prioriza lo que hace abortar:** nevada intensa, ventisca que tapa la huella y nubes cerradas con precipitación. El frío solo alerta en extremos, porque se sube con equipo para −20 a −30 °C.
 - **Honesto con la incertidumbre:** temperaturas como rangos y no como un número fijo (pedido de un guía), una confianza por día que sale del desacuerdo entre las redes del ensamble, y avisos explícitos de que los valores son estimados por el modelo.
-- **Cosas que ninguna app de clima trae:** isoterma de 0 °C calculada con el propio modelo frente a la altitud de cada campamento, alerta de noche templada (la nieve no congela y se debilitan los puentes sobre grietas), noche húmeda en el campamento, hora de sol directo en la cumbre, plan B en otra ruta y ficha que se abre sin internet.
+- **Calculado con nuestro modelo para cada campamento:** isoterma de 0 °C frente a la altitud de cada campamento, alerta de noche templada (la nieve no congela y se debilitan los puentes sobre grietas), noche húmeda en el campamento, hora de sol directo en la cumbre, plan B en otra ruta y ficha que se abre sin internet.
 
 ## 5. ¿Cómo usa el producto la salida de tu modelo?
 
@@ -67,7 +67,6 @@ Las apps de clima dan un número por celda de ~10 a 27 km, el mismo para el vall
 | Pieza | Tecnología | Dónde |
 |---|---|---|
 | App | **Streamlit** (Python), desplegada en Streamlit Community Cloud | [misorapp.streamlit.app](https://misorapp.streamlit.app) · `app/app_misor.py` |
-| Landing page | HTML/CSS estático en **Vercel** | [misor-landing.vercel.app](https://misor-landing.vercel.app) · `app/landing/` |
 | Datos en vivo | **API de Open-Meteo**: GFS actual (entrada del modelo) y, aparte, lluvia, nevada, nubes, viento en altura, UV y sol | `app/gfs_forecast.py`, `app/andes.py` |
 | Modelo | PyTorch en CPU, mismos pesos que la submission | `app/modelo_misor.py` + `models/` |
 

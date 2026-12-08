@@ -8,7 +8,7 @@ Convertimos el pronóstico global GFS (~27 km) en mapas de 3 km de humedad relat
 |---|---|
 | Score público en Kaggle | **0.48453** (v7) |
 | Modelo | Ensamble de 14 redes convolucionales (7 configuraciones × 2 semillas) + modelo lineal |
-| Producto | [App en Streamlit](https://misorapp.streamlit.app) **MISOR Andes**, pronóstico de montaña para guías y andinistas · [Landing page](https://misor-landing.vercel.app) |
+| Producto | [App en Streamlit](https://misorapp.streamlit.app) **MISOR Andes**, pronóstico de montaña para guías y andinistas |
 | Reporte del producto | [REPORTE_PRODUCTO.md](REPORTE_PRODUCTO.md) |
 | Video pitch | [pegar link] |
 
@@ -19,7 +19,6 @@ Convertimos el pronóstico global GFS (~27 km) en mapas de 3 km de humedad relat
 | Pieza | Dónde | Tecnología |
 |---|---|---|
 | App | [misorapp.streamlit.app](https://misorapp.streamlit.app) · `app/app_misor.py` | Streamlit (Streamlit Community Cloud) |
-| Landing page | [misor-landing.vercel.app](https://misor-landing.vercel.app) · `app/landing/` | HTML/CSS estático (Vercel) |
 | Datos en vivo | `app/gfs_forecast.py`, `app/andes.py` | API de Open-Meteo (GFS y complementos), gratis y sin API key |
 | Modelo | `app/modelo_misor.py` + `models/` | PyTorch en CPU |
 
@@ -51,7 +50,7 @@ streamlit run app/app_misor.py
 
 Se abre en el navegador en `http://localhost:8501`. La primera carga tarda unos 20 a 30 s (descarga 120 horas de GFS y corre el modelo); luego usa la descarga guardada en `app/gfs_cache_*.npz`, que se renueva cada hora. Hay que correrla **desde la raíz del repositorio** para que tome el tema de `.streamlit/config.toml`.
 
-`app/requirements.txt` instala solo lo que necesita el producto, con torch en versión CPU: la app no usa GPU y así se evita descargar ~2 GB de librerías CUDA en Linux. Para entrenar se usa `requirements.txt` de la raíz. Con el modelo completo, la app predice 50 horas en ~5 s en una CPU de 2 núcleos.
+`app/requirements.txt` instala solo lo que necesita el producto, con torch en versión CPU: la app no usa GPU y así se evita descargar ~2 GB de librerías CUDA en Linux. Para entrenar se usa `requirements.txt` de la raíz. Con el modelo completo, la app predice 24 horas de pronóstico en ~5 s en la CPU de una laptop (1.4 s en un servidor con 2 núcleos).
 
 **Variables de entorno** (todas opcionales; la app funciona sin definir ninguna):
 
@@ -71,9 +70,9 @@ Eliges la ruta (Laguna 69, Vallunaraju, Pisco, Ishinca, Chopicalqui, Alpamayo, H
 
 Lluvia, nevada, nubes, tormentas, viento a ~5 600 m, UV y horas de sol vienen de Open-Meteo y se muestran aparte, sin mezclarse con el modelo. El código de la app: `app/app_misor.py` (pantalla), `app/andes.py` (lógica de montaña), `app/ui.py` (sistema visual) y `app/utils.py` (funciones compartidas).
 
-**Landing page (`app/landing/index.html`)**: HTML/CSS estático, desplegada en [misor-landing.vercel.app](https://misor-landing.vercel.app); también se abre directo en el navegador. El botón "Ir a la App" apunta a [misorapp.streamlit.app](https://misorapp.streamlit.app) (variable `APP_URL` al final del HTML); para probar con la app local, abre `index.html?app=http://localhost:8501`. Las imágenes de demo salen del modelo real: `python app/landing/generar_assets.py`.
+**Landing page (`app/landing/`)**: página estática de la versión anterior del proyecto (agricultura y montaña). No está desplegada ni forma parte del producto actual; se deja como referencia.
 
-**Otros:** los prototipos originales siguen como referencia (`streamlit run app/app_streamlit.py` para agricultura y `app/app_montana.py` para montaña) y el ejemplo de línea de comandos del template también usa nuestro modelo: `python app/ejemplo_producto.py`.
+**Versiones anteriores:** los prototipos originales siguen como referencia (`streamlit run app/app_streamlit.py` para agricultura y `app/app_montana.py` para montaña) y el ejemplo de línea de comandos del template también usa nuestro modelo: `python app/ejemplo_producto.py`.
 
 ## El modelo
 
@@ -100,7 +99,7 @@ Y = modelo.predecir(X, times)                   # (H, 70, 35, 4): RH %, T K, U y
 
 ### Cómo elegimos (validación en 3 cortes)
 
-Validar con una sola quincena era ruidoso. Usamos **3 cortes de tiempo** (2ª quincena de mayo, 1ª y 2ª de junio), entrenando cada vez solo con la data anterior, como pasa con el test real, y con 2 semillas por prueba. Una idea entraba solo si mejoraba el promedio sin empeorar en ningún corte. Resultados completos en `train/experimentos_cv.ipynb`, `train/experimentos_cv2.ipynb` y `train/resultados/`.
+Validar con una sola quincena era ruidoso. Usamos **3 cortes de tiempo** (2ª quincena de mayo, 1ª y 2ª de junio), entrenando cada vez solo con la data anterior, como pasa con el test real, y con 2 semillas por prueba. Una idea entraba solo si mejoraba el promedio sin empeorar en ningún corte. Los resultados de la ronda 2 quedan impresos en `train/experimentos_cv2.ipynb`: el ensamble final (v7) obtuvo 0.3806 de promedio en los 3 cortes, frente a 0.3535 de la mejor red sola. Ese score local es más bajo que el de Kaggle porque cada corte entrena con menos datos; sirve para comparar variantes, no para estimar el leaderboard.
 
 | Versión | Qué cambió | Score público |
 |---|---|---|
@@ -137,8 +136,7 @@ Las semillas están fijas (0 y 1). Entre GPU y CPU puede haber diferencias numé
 ├── train/
 │   ├── submission_notebook.ipynb   ← entrena el ensamble final y genera submission.csv + models/
 │   ├── experimentos_cv.ipynb       ← ronda 1 de experimentos (validación en 3 cortes)
-│   ├── experimentos_cv2.ipynb      ← ronda 2 de experimentos
-│   ├── resultados/                 ← tablas de resultados de los experimentos
+│   ├── experimentos_cv2.ipynb      ← ronda 2 de experimentos (con sus tablas de resultados)
 │   ├── exportar_stats.py           ← regenera models/stats_misor.npz localmente
 │   ├── train_v2.py, ensemble_submit.py  ← scripts de las primeras versiones (v2–v4)
 │   └── starter_notebook.ipynb      ← starter oficial
@@ -149,8 +147,8 @@ Las semillas están fijas (0 y 1). Entre GPU y CPU puede haber diferencias numé
     ├── ui.py                    ← sistema visual (colores, tipografía Montserrat, íconos, componentes)
     ├── utils.py                 ← funciones compartidas de la app
     ├── requirements.txt         ← dependencias solo de la app (torch CPU)
-    ├── landing/                 ← landing page estática (index.html, styles.css, assets/)
-    ├── app_streamlit.py, app_montana.py  ← prototipos originales (referencia)
+    ├── landing/                 ← landing de la versión anterior (no desplegada)
+    ├── app_streamlit.py, app_montana.py  ← versiones anteriores (agricultura y montaña), solo referencia
     ├── modelo_misor.py          ← nuestro modelo listo para usar
     ├── gfs_forecast.py          ← descarga del GFS desde Open-Meteo (oficial)
     └── ejemplo_producto.py      ← ejemplo del template, ahora con nuestro modelo
@@ -164,6 +162,6 @@ Las semillas están fijas (0 y 1). Entre GPU y CPU puede haber diferencias numé
 
 ## Limitaciones
 
-- El **viento** es la variable más difícil (skill ~0.20–0.26 frente a ~0.52 en temperatura): el GFS de 27 km no contiene los detalles locales que lo determinan. En el producto conviene mostrarlo como nivel (bajo, medio, alto) más que como cifra exacta.
+- El **viento** es la variable más difícil (skill ~0.20–0.26 frente a ~0.52 en temperatura): el GFS de 27 km no contiene los detalles locales que lo determinan. Por eso el producto lo muestra como nivel (calma, suave, moderado, fuerte) junto a la cifra, y avisa que en crestas suele ser mayor.
 - El modelo aprende a imitar al WRF de los organizadores, no observaciones de estaciones: hereda sus sesgos.
 - Entrenado con febrero–junio de un solo año; su desempeño en otras temporadas no está validado.
