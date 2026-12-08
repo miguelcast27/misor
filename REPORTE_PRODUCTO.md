@@ -12,12 +12,14 @@ Un **ensamble de 14 redes convolucionales** (7 configuraciones × 2 semillas) m�
 
 Validamos con **3 cortes temporales** (segunda quincena de mayo, primera y segunda de junio), entrenando siempre solo con la data anterior a cada corte, como pasa con el test real, y con 2 semillas por prueba. Una idea entraba solo si subía el promedio sin empeorar ningún corte (`train/experimentos_cv.ipynb` y `experimentos_cv2.ipynb`).
 
+Con esta validación, el ensamble final (las 7 configuraciones con 2 semillas + 20 % ridge) obtuvo 0.3806 de promedio y 0.3522 en el peor corte; por variable, RH 0.561, T 0.506, U 0.258 y V 0.198. La mejor red sola llegó a 0.3535 y el ridge a 0.2863, así que el ensamble suma ~0.03. El score local es más bajo que el del leaderboard (0.48453) porque cada corte entrena solo con la data anterior (hasta 2 meses menos) y se compara contra una climatología calculada con menos días. Por eso lo usamos para comparar variantes entre sí y no como estimación del leaderboard. El suavizado entre horas no entra en la validación.
+
 | | |
 |---|---|
 | Arquitectura | Ensamble: 14 CNN (`base`, `v2`, `unet`) + ridge por píxel |
 | Parámetros / tamaño de los pesos | 4.6 millones de parámetros en total; 18 MB de pesos (`models/`) |
 | Score en el leaderboard público | 0.48453 con el modelo del repositorio (v7); mejor envío del equipo, 0.48502 |
-| Score en tu validación local | Usamos la validación en 3 cortes para comparar variantes, no como score absoluto (ver notebooks) |
+| Score en tu validación local | 0.3806 en promedio de los 3 cortes (0.3522 / 0.4119 / 0.3777), con la misma receta del repositorio. Sale más bajo que en Kaggle porque en cada corte se entrena con menos datos (ver nota) |
 | Tiempo de inferencia (24 horas de pronóstico) y hardware | 1.4 s en una CPU de 2 núcleos, sin GPU |
 
 ## 2. ¿Para quién es y qué problema le resuelve?
