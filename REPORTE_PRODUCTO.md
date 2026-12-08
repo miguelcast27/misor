@@ -2,7 +2,7 @@
 
 **Integrantes:** Miguel Ángel Castillo, Rodrigo Módena, Roel Camacho, Sofia Moreno
 **Producto:** [MISOR Andes · misorapp.streamlit.app](https://misorapp.streamlit.app) (también corre en local, ver [README](README.md))
-**Video pitch:** [link]
+**Video pitch:** [https://youtu.be/NK11dTISCW8](https://youtu.be/NK11dTISCW8)
 
 ---
 

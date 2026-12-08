@@ -10,7 +10,7 @@ Convertimos el pronóstico global GFS (~27 km) en mapas de 3 km de humedad relat
 | Modelo | Ensamble de 14 redes convolucionales (7 configuraciones × 2 semillas) + modelo lineal |
 | Producto | [App en Streamlit](https://misorapp.streamlit.app) **MISOR Andes**, pronóstico de montaña para guías y andinistas |
 | Reporte del producto | [REPORTE_PRODUCTO.md](REPORTE_PRODUCTO.md) |
-| Video pitch | [pegar link] |
+| Video pitch | [https://youtu.be/NK11dTISCW8](https://youtu.be/NK11dTISCW8) |
 
 ## Producto
 
